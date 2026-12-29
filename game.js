@@ -2457,6 +2457,100 @@
       ],
       showTutorial: false,
     },
+    {
+      level: 5,
+      objective: "Grand Loom: Unlock #1→#4 sequentially using dual spectroscopes, splitters & bounces.",
+      timeLimit: 240,
+      hasFloorObstacles: false,
+      spectroscope: {
+        x: 612,
+        y: 350,
+        bands: [
+          { name: "Red", color: "#ef4444", absorption: 0.36 },
+          { name: "Yellow", color: "#facc15", absorption: 0.48 },
+          { name: "Green", color: "#22c55e", absorption: 0.60 },
+          { name: "Blue", color: "#3b82f6", absorption: 0.72 },
+        ],
+      },
+      extraSpectroscopes: [
+        {
+          x: 240,
+          y: 350,
+          angle: -0.35,
+          bands: [
+            { name: "Red", color: "#ef4444", absorption: 0.45 },
+            { name: "Blue", color: "#3b82f6", absorption: 0.55 },
+          ],
+        },
+      ],
+      bumpers: [
+        [220, 210, 340, 245, "lvl5-bumper-nw"],
+        [940, 245, 1060, 210, "lvl5-bumper-ne"],
+        [1095, 345, 1125, 495, "lvl5-bumper-e"],
+        [940, 600, 1065, 550, "lvl5-bumper-se"],
+        [215, 550, 340, 600, "lvl5-bumper-sw"],
+        [145, 345, 175, 495, "lvl5-bumper-w"],
+      ],
+      tangledThreads: [
+        [435, 245, 435, 390, "#d8c7af", { dx: 0, dy: 70, speed: 1.45, phase: 0 }],
+        [845, 245, 845, 390, "#d8c7af", { dx: 0, dy: 70, speed: 1.45, phase: Math.PI }],
+        [520, 235, 760, 235, "#c9a67c", { dx: 60, dy: 0, speed: 1.25, phase: 0.8 }],
+        [520, 520, 760, 520, "#c9a67c", { dx: -60, dy: 0, speed: 1.25, phase: 2.2 }],
+      ],
+      splitters: [
+        { x: 355, y: 345, radius: 22, splitAngle: 0.54, label: "lvl5-splitter-w" },
+        { x: 925, y: 345, radius: 22, splitAngle: 0.54, label: "lvl5-splitter-e" },
+      ],
+      locks: [
+        {
+          x: 170,
+          y: 255,
+          colorName: "Red",
+          colorHex: "#ef4444",
+          acceptAngle: Math.PI / 2,
+          tolerance: 1.0,
+          label: "Red Lock",
+          sequenceOrder: 1,
+          minBounces: 1,
+        },
+        {
+          x: 1110,
+          y: 255,
+          colorName: "Yellow",
+          colorHex: "#facc15",
+          acceptAngle: Math.PI / 2,
+          tolerance: 1.0,
+          label: "Yellow Lock",
+          sequenceOrder: 2,
+          requiresLock: "Red Lock",
+        },
+        {
+          x: 170,
+          y: 595,
+          colorName: "Green",
+          colorHex: "#22c55e",
+          acceptAngle: 0,
+          tolerance: 1.0,
+          label: "Green Lock",
+          sequenceOrder: 3,
+          requiresLock: "Yellow Lock",
+          requiresSplitter: true,
+        },
+        {
+          x: 1110,
+          y: 595,
+          colorName: "Blue",
+          colorHex: "#3b82f6",
+          acceptAngle: Math.PI,
+          tolerance: 1.0,
+          label: "Blue Lock",
+          sequenceOrder: 4,
+          requiresLock: "Green Lock",
+          minBounces: 1,
+        },
+      ],
+      showTutorial: false,
+    },
   ];
 
   /**
@@ -2524,6 +2618,13 @@
         cfg.spectroscope.y,
         cfg.spectroscope.bands
       );
+
+      // Optional auxiliary spectroscopes for multi-spectroscope layouts
+      this.extraSpectroscopes = (cfg.extraSpectroscopes || []).map((s) => {
+        const extra = new ShuttleSpectroscope(s.x, s.y, s.bands);
+        extra.angle = s.angle || 0;
+        return extra;
+      });
     }
 
     update(dt, game) {
@@ -2557,6 +2658,29 @@
         thread.resolveEntityCollision(this.spectroscope, 24);
       }
       this.spectroscope.updateBeams(this.beamEngine);
+      for (const extra of this.extraSpectroscopes) {
+        // Trace extra spectroscope beams without clearing the primary beams
+        const cx = extra.centerX;
+        const cy = extra.centerY;
+        const count = extra.bands.length;
+        const halfSpread = extra.spreadAngle / 2;
+        for (let i = 0; i < count; i += 1) {
+          const band = extra.bands[i];
+          const t = count === 1 ? 0.5 : i / (count - 1);
+          const angle = extra.angle - halfSpread + t * extra.spreadAngle;
+          this.beamEngine.traceBeam({
+            originX: cx,
+            originY: cy,
+            angle,
+            color: band.color,
+            width: 3,
+            maxLength: 1800,
+            maxBounces: 6,
+            alpha: 0.78,
+            id: band.name,
+          });
+        }
+      }
 
       // Detect beam interruption by animated or static tangled threads
       let anyBlocked = false;
@@ -2673,8 +2797,11 @@
       }
       this.renderCompletionAnimation(ctx);
 
-      // 6. Render shuttle spectroscope housing
+      // 6. Render shuttle spectroscope housing (+ auxiliary spectroscopes)
       this.spectroscope.renderBody(ctx);
+      for (const extra of this.extraSpectroscopes) {
+        extra.renderBody(ctx);
+      }
 
       // 7. Visual interruption warning indicator
       if (this.interruptionTimer > 0 && !this.allUnlocked && !this.failed) {
@@ -2862,6 +2989,11 @@
         this.currentLevel = 4;
         this.setState(GameState.PLAYING);
         this.scenes.switchTo(GameState.PLAYING, this, { level: 4 });
+      }
+      if (this.input.wasPressed("Digit5")) {
+        this.currentLevel = 5;
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this, { level: 5 });
       }
     }
 
