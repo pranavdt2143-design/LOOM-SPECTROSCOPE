@@ -51,7 +51,10 @@
         <div class="hud-modal-card hud-success">
           <div class="hud-modal-title">Puzzle Complete!</div>
           <div class="hud-modal-text" id="hud-success-text">All elemental locks unlocked!</div>
-          <button type="button" class="hud-btn hud-btn-primary" id="hud-success-restart-btn">Play Again (R)</button>
+          <div style="display:flex;gap:10px;justify-content:center;">
+            <button type="button" class="hud-btn hud-btn-primary hidden" id="hud-next-level-btn">Next Level (N)</button>
+            <button type="button" class="hud-btn" id="hud-success-restart-btn">Play Again (R)</button>
+          </div>
         </div>
       </div>
 

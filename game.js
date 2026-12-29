@@ -1758,6 +1758,78 @@
   }
 
   /**
+   * Static tangled warp thread obstacle.
+   * Blocks both movement (via bounding box) and light beams (via segment clipping).
+   */
+  class TangledWarpThread {
+    constructor(x1, y1, x2, y2, color = "#d8c7af") {
+      this.x1 = x1;
+      this.y1 = y1;
+      this.x2 = x2;
+      this.y2 = y2;
+      this.color = color;
+    }
+
+    toSegment() {
+      return {
+        x1: this.x1,
+        y1: this.y1,
+        x2: this.x2,
+        y2: this.y2,
+        reflective: false,
+        label: "tangled-warp",
+      };
+    }
+
+    render(ctx) {
+      ctx.save();
+      ctx.lineCap = "round";
+
+      // Soft shadow
+      ctx.strokeStyle = "rgba(18, 10, 5, 0.45)";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(this.x1 + 2, this.y1 + 4);
+      ctx.lineTo(this.x2 + 2, this.y2 + 4);
+      ctx.stroke();
+
+      // Main thick knotted rope
+      ctx.strokeStyle = "#5c3d28";
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(this.x1, this.y1);
+      ctx.lineTo(this.x2, this.y2);
+      ctx.stroke();
+
+      // Tangled inner fibers
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.moveTo(this.x1, this.y1);
+      ctx.lineTo(this.x2, this.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Brass anchor pins at both ends
+      ctx.fillStyle = "#b88948";
+      ctx.strokeStyle = "#2b1d14";
+      ctx.lineWidth = 1.5;
+      for (const [px, py] of [
+        [this.x1, this.y1],
+        [this.x2, this.y2],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Synchronizes the published HTML HUD overlay with the live game state.
    */
   class HUDManager {
@@ -1773,6 +1845,7 @@
       this.restartBtn = document.getElementById("hud-restart-btn");
       this.successModal = document.getElementById("hud-success-modal");
       this.successText = document.getElementById("hud-success-text");
+      this.nextLevelBtn = document.getElementById("hud-next-level-btn");
       this.successRestartBtn = document.getElementById("hud-success-restart-btn");
       this.failureModal = document.getElementById("hud-failure-modal");
       this.failureText = document.getElementById("hud-failure-text");
@@ -1784,6 +1857,7 @@
       this.restartBtn?.addEventListener("click", handleRestart);
       this.successRestartBtn?.addEventListener("click", handleRestart);
       this.failureRestartBtn?.addEventListener("click", handleRestart);
+      this.nextLevelBtn?.addEventListener("click", () => this.game.nextLevel());
     }
 
     setVisible(visible) {
@@ -1800,6 +1874,7 @@
       paused = false,
       success = false,
       failure = false,
+      hasNextLevel = false,
       successMessage = "",
       failureMessage = "",
     }) {
@@ -1817,6 +1892,7 @@
       this.pauseIndicator?.classList.toggle("hidden", !paused);
 
       this.successModal?.classList.toggle("hidden", !success);
+      this.nextLevelBtn?.classList.toggle("hidden", !(success && hasNextLevel));
       if (success && this.successText && successMessage) {
         this.successText.textContent = successMessage;
       }
@@ -1829,60 +1905,144 @@
   }
 
   /**
-   * Level 1: Open weaving loft tutorial.
-   * - Single spectroscope with two-node dispersion (Red & Blue)
-   * - One angled reflective bumper
-   * - One elemental lock requiring an indirect reflection
-   * - No floor obstacles
-   * - Tutorial hints + simple completion animation
+   * Level definitions for multi-level progression.
+   */
+  const LEVEL_CONFIGS = [
+    {
+      level: 1,
+      objective: "Bounce the Red beam off the angled bumper into the Red Lock.",
+      timeLimit: 180,
+      hasFloorObstacles: false,
+      spectroscope: {
+        x: 340,
+        y: 360,
+        bands: [
+          { name: "Red", color: "#ef4444", absorption: 0.45 },
+          { name: "Blue", color: "#3b82f6", absorption: 0.55 },
+        ],
+      },
+      bumpers: [
+        [820, 225, 920, 345, "level1-bumper"],
+      ],
+      tangledThreads: [],
+      locks: [
+        {
+          x: 640,
+          y: 560,
+          colorName: "Red",
+          colorHex: "#ef4444",
+          acceptAngle: -Math.PI / 4,
+          tolerance: 1.05,
+          label: "Red Lock",
+        },
+      ],
+      showTutorial: true,
+    },
+    {
+      level: 2,
+      objective: "Route Green & Blue beams around tangled warp threads into both locks.",
+      timeLimit: 240,
+      hasFloorObstacles: false,
+      spectroscope: {
+        x: 220,
+        y: 440,
+        bands: [
+          { name: "Red", color: "#ef4444", absorption: 0.42 },
+          { name: "Green", color: "#22c55e", absorption: 0.52 },
+          { name: "Blue", color: "#3b82f6", absorption: 0.62 },
+        ],
+      },
+      bumpers: [
+        [490, 220, 610, 260, "lvl2-bumper-nw"],
+        [860, 235, 975, 320, "lvl2-bumper-ne"],
+        [890, 560, 1015, 470, "lvl2-bumper-se"],
+        [420, 590, 540, 535, "lvl2-bumper-sw"],
+      ],
+      tangledThreads: [
+        [635, 315, 635, 475, "#d8c7af"],
+        [700, 370, 815, 395, "#c9a67c"],
+        [375, 295, 465, 355, "#b89c7d"],
+      ],
+      locks: [
+        {
+          x: 1095,
+          y: 365,
+          colorName: "Green",
+          colorHex: "#22c55e",
+          acceptAngle: Math.PI, // expects light from the left/NW bumpers
+          tolerance: 1.1,
+          label: "Green Lock",
+        },
+        {
+          x: 720,
+          y: 590,
+          colorName: "Blue",
+          colorHex: "#3b82f6",
+          acceptAngle: 0, // expects reflected light from the SE bumper
+          tolerance: 1.1,
+          label: "Blue Lock",
+        },
+      ],
+      showTutorial: false,
+    },
+  ];
+
+  /**
+   * Main gameplay scene loading the active level config.
    */
   class PlayScene extends Scene {
-    enter() {
+    enter(game, params = {}) {
+      const levelNumber = params.level || game.currentLevel || 1;
+      const cfg =
+        LEVEL_CONFIGS.find((l) => l.level === levelNumber) || LEVEL_CONFIGS[0];
+
+      game.currentLevel = cfg.level;
+      this.config = cfg;
       this.elapsedTime = 0;
-      this.level = 1;
-      this.objective = "Bounce the Red beam off the angled bumper into the Red Lock.";
-      this.timeLimit = 180;
+      this.level = cfg.level;
+      this.objective = cfg.objective;
+      this.timeLimit = cfg.timeLimit;
       this.allUnlocked = false;
       this.failed = false;
       this.completionTime = null;
       this.completionAnimTime = 0;
 
       this.environment = new TapestryEnvironment(LOGICAL_WIDTH, LOGICAL_HEIGHT);
-      // Level 1: keep only outer boundary walls (no floor obstacles)
-      this.environment.colliders = this.environment.colliders.filter((c) =>
-        c.label.endsWith("-wall")
-      );
+      if (!cfg.hasFloorObstacles) {
+        this.environment.colliders = this.environment.colliders.filter((c) =>
+          c.label.endsWith("-wall")
+        );
+      }
 
       this.beamEngine = new LightBeamEngine();
       this.beamEngine.setEnvironmentColliders(this.environment.colliders);
 
-      // One angled reflective bumper (upper right)
-      this.bumpers = [
-        new AngledBumperWall(820, 225, 920, 345, "level1-bumper"),
-      ];
+      // Angled reflective bumpers
+      this.bumpers = cfg.bumpers.map(
+        ([x1, y1, x2, y2, label]) => new AngledBumperWall(x1, y1, x2, y2, label)
+      );
       for (const bumper of this.bumpers) {
         this.beamEngine.addBumper(bumper);
       }
 
-      // One elemental lock positioned for an indirect reflection from the bumper
-      this.locks = [
-        new ElementalLock({
-          x: 640,
-          y: 560,
-          colorName: "Red",
-          colorHex: "#ef4444",
-          acceptAngle: -Math.PI / 4, // faces up-right toward the angled bumper
-          tolerance: 1.05,
-          label: "Red Lock",
-        }),
-      ];
+      // Static tangled warp thread blockers (clip light beams)
+      this.tangledThreads = cfg.tangledThreads.map(
+        ([x1, y1, x2, y2, color]) => new TangledWarpThread(x1, y1, x2, y2, color)
+      );
+      for (const thread of this.tangledThreads) {
+        this.beamEngine.segments.push(thread.toSegment());
+      }
+
+      // Elemental locks
+      this.locks = cfg.locks.map((lockCfg) => new ElementalLock(lockCfg));
       this.beamEngine.setLocks(this.locks);
 
-      // Single spectroscope with 2-node dispersion
-      this.spectroscope = new ShuttleSpectroscope(340, 360, [
-        { name: "Red", color: "#ef4444", absorption: 0.45 },
-        { name: "Blue", color: "#3b82f6", absorption: 0.55 },
-      ]);
+      // Spectroscope
+      this.spectroscope = new ShuttleSpectroscope(
+        cfg.spectroscope.x,
+        cfg.spectroscope.y,
+        cfg.spectroscope.bands
+      );
     }
 
     update(dt, game) {
@@ -1915,7 +2075,7 @@
     }
 
     renderTutorialHints(ctx) {
-      if (this.allUnlocked) return;
+      if (this.allUnlocked || !this.config.showTutorial) return;
 
       ctx.save();
       ctx.font = "600 14px system-ui, sans-serif";
@@ -1980,7 +2140,12 @@
       // 2. Render tutorial hints (under beams so beams stay crisp)
       this.renderTutorialHints(ctx);
 
-      // 3. Render angled reflective bumper wall
+      // 3. Render static tangled warp thread blockers
+      for (const thread of this.tangledThreads) {
+        thread.render(ctx);
+      }
+
+      // 4. Render angled reflective bumper walls
       for (const bumper of this.bumpers) {
         bumper.render(ctx);
       }
@@ -2036,6 +2201,7 @@
       this.hud = new HUDManager(this);
 
       this.state = GameState.MENU;
+      this.currentLevel = 1;
       this.rafId = null;
       this.lastTimestamp = 0;
       this.running = false;
@@ -2127,6 +2293,16 @@
       }
     }
 
+    nextLevel() {
+      const next = this.currentLevel + 1;
+      if (next <= LEVEL_CONFIGS.length) {
+        this.currentLevel = next;
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this, { level: next });
+        this.lastTimestamp = performance.now();
+      }
+    }
+
     handleGlobalInput() {
       if (this.input.wasPressed("KeyP") || this.input.wasPressed("Escape")) {
         this.togglePause();
@@ -2136,6 +2312,19 @@
       }
       if (this.input.wasPressed("KeyM")) {
         this.audio.muted = !this.audio.muted;
+      }
+      if (this.input.wasPressed("KeyN") && this.scenes.currentScene?.allUnlocked) {
+        this.nextLevel();
+      }
+      if (this.input.wasPressed("Digit1")) {
+        this.currentLevel = 1;
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this, { level: 1 });
+      }
+      if (this.input.wasPressed("Digit2")) {
+        this.currentLevel = 2;
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this, { level: 2 });
       }
     }
 
@@ -2188,6 +2377,7 @@
           paused: this.state === GameState.PAUSED,
           success: Boolean(scene?.allUnlocked),
           failure: Boolean(scene?.failed),
+          hasNextLevel: this.currentLevel < LEVEL_CONFIGS.length,
           successMessage: scene?.allUnlocked
             ? `Completed in ${Utils.formatTime(scene.completionTime)}!`
             : "",
