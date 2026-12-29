@@ -1910,24 +1910,25 @@
   }
 
   /**
-   * Static tangled warp thread obstacle.
-   * Permanently blocks beam paths and triggers visual warning sparks/vibration
-   * when touched by light. Also provides distance-based shuttle collision.
+   * Tangled warp thread obstacle (static or animated along a predefined path).
+   * Blocks beam paths dynamically and triggers warning sparks/vibration on contact.
    */
   class TangledWarpThread {
-    constructor(x1, y1, x2, y2, color = "#d8c7af") {
+    constructor(x1, y1, x2, y2, color = "#d8c7af", motion = null) {
+      this.baseX1 = x1;
+      this.baseY1 = y1;
+      this.baseX2 = x2;
+      this.baseY2 = y2;
       this.x1 = x1;
       this.y1 = y1;
       this.x2 = x2;
       this.y2 = y2;
       this.color = color;
+      this.motion = motion; // { dx, dy, speed, phase }
       this.hitFlash = 0; // 0..1 warning glow when a beam hits the thread
       this.hitTime = 0;
       this.blockedThisFrame = false;
-    }
-
-    toSegment() {
-      return {
+      this._segment = {
         x1: this.x1,
         y1: this.y1,
         x2: this.x2,
@@ -1936,6 +1937,10 @@
         label: "tangled-warp",
         tangledThread: this,
       };
+    }
+
+    toSegment() {
+      return this._segment;
     }
 
     beginFrame() {
@@ -1949,6 +1954,23 @@
 
     update(dt) {
       this.hitTime += dt;
+
+      // Move periodically along predefined path if animated
+      if (this.motion) {
+        const { dx = 0, dy = 0, speed = 1, phase = 0 } = this.motion;
+        const offset = Math.sin(this.hitTime * speed + phase);
+        this.x1 = this.baseX1 + dx * offset;
+        this.y1 = this.baseY1 + dy * offset;
+        this.x2 = this.baseX2 + dx * offset;
+        this.y2 = this.baseY2 + dy * offset;
+
+        // Keep LightBeamEngine segment synced with live animated position
+        this._segment.x1 = this.x1;
+        this._segment.y1 = this.y1;
+        this._segment.x2 = this.x2;
+        this._segment.y2 = this.y2;
+      }
+
       if (!this.blockedThisFrame) {
         this.hitFlash = Math.max(0, this.hitFlash - dt * 3.5);
       }
@@ -1980,6 +2002,21 @@
     render(ctx) {
       ctx.save();
       ctx.lineCap = "round";
+
+      // Draw subtle travel track for animated warp threads so players can time routes
+      if (this.motion) {
+        const { dx = 0, dy = 0 } = this.motion;
+        ctx.strokeStyle = "rgba(216, 199, 175, 0.22)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(this.baseX1 - dx, this.baseY1 - dy);
+        ctx.lineTo(this.baseX1 + dx, this.baseY1 + dy);
+        ctx.moveTo(this.baseX2 - dx, this.baseY2 - dy);
+        ctx.lineTo(this.baseX2 + dx, this.baseY2 + dy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Subtle vibration offset when a beam touches the tangled thread
       const jitter = this.hitFlash > 0.05 ? Math.sin(this.hitTime * 48) * 1.8 * this.hitFlash : 0;
@@ -2173,7 +2210,7 @@
         [420, 590, 540, 535, "lvl2-bumper-sw"],
       ],
       tangledThreads: [
-        [635, 315, 635, 475, "#d8c7af"],
+        [635, 315, 635, 475, "#d8c7af", { dx: 0, dy: 55, speed: 1.1, phase: 0 }],
         [700, 370, 815, 395, "#c9a67c"],
         [375, 295, 465, 355, "#b89c7d"],
       ],
@@ -2225,10 +2262,10 @@
         [385, 585, 515, 550, "lvl3-bumper-sw"],
       ],
       tangledThreads: [
-        [520, 290, 520, 465, "#d8c7af"],
-        [640, 230, 640, 355, "#c9a67c"],
+        [520, 290, 520, 465, "#d8c7af", { dx: 0, dy: 60, speed: 1.25, phase: 0 }],
+        [640, 230, 640, 355, "#c9a67c", { dx: 0, dy: 45, speed: 1.5, phase: 1.8 }],
         [640, 445, 640, 580, "#c9a67c"],
-        [765, 315, 860, 415, "#b89c7d"],
+        [765, 315, 860, 415, "#b89c7d", { dx: 35, dy: -20, speed: 0.95, phase: 0.9 }],
       ],
       splitters: [
         { x: 430, y: 395, radius: 22, splitAngle: 0.58, label: "lvl3-splitter-west" },
@@ -2305,9 +2342,10 @@
         this.beamEngine.addBumper(bumper);
       }
 
-      // Static tangled warp thread blockers (clip light beams)
+      // Static & animated tangled warp thread blockers (clip light beams)
       this.tangledThreads = cfg.tangledThreads.map(
-        ([x1, y1, x2, y2, color]) => new TangledWarpThread(x1, y1, x2, y2, color)
+        ([x1, y1, x2, y2, color, motion]) =>
+          new TangledWarpThread(x1, y1, x2, y2, color, motion)
       );
       for (const thread of this.tangledThreads) {
         this.beamEngine.segments.push(thread.toSegment());
