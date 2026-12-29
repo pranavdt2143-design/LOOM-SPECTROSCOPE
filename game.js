@@ -7,6 +7,62 @@
   const MAX_DELTA_TIME = 0.05; // Clamp dt to 50ms to prevent simulation spikes
 
   /**
+   * High-level game states.
+   */
+  const GameState = Object.freeze({
+    MENU: "MENU",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    GAME_OVER: "GAME_OVER",
+  });
+
+  /**
+   * General-purpose utility functions.
+   */
+  const Utils = Object.freeze({
+    clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    },
+
+    lerp(start, end, t) {
+      return start + (end - start) * t;
+    },
+
+    randomRange(min, max) {
+      return min + Math.random() * (max - min);
+    },
+
+    randomInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    },
+
+    distance(x1, y1, x2, y2) {
+      return Math.hypot(x2 - x1, y2 - y1);
+    },
+
+    rectsOverlap(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    },
+
+    moveToward(current, target, maxDelta) {
+      if (Math.abs(target - current) <= maxDelta) return target;
+      return current + Math.sign(target - current) * maxDelta;
+    },
+
+    formatTime(seconds) {
+      const total = Math.max(0, Math.floor(seconds));
+      const mins = Math.floor(total / 60);
+      const secs = total % 60;
+      return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    },
+  });
+
+  /**
    * Handles canvas sizing, DPR scaling, clearing, and draw calls.
    */
   class RenderManager {
@@ -60,27 +116,34 @@
       this.ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
     }
 
-    render(stateManager) {
+    drawText(text, x, y, options = {}) {
+      const {
+        color = "#e6e9ef",
+        font = "600 24px system-ui, sans-serif",
+        align = "center",
+        baseline = "middle",
+      } = options;
+
+      this.ctx.fillStyle = color;
+      this.ctx.font = font;
+      this.ctx.textAlign = align;
+      this.ctx.textBaseline = baseline;
+      this.ctx.fillText(text, x, y);
+    }
+
+    drawOverlay(color = "rgba(11, 13, 18, 0.65)") {
+      this.ctx.fillStyle = color;
+      this.ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
+    }
+
+    render(game) {
       this.clear();
+      game.scenes.render(this, game);
 
-      if (stateManager && typeof stateManager.render === "function") {
-        stateManager.render(this);
-      }
-
-      // Placeholder canvas check so the fixed logical viewport is visible
-      this.ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
+      // Subtle logical viewport border
+      this.ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
       this.ctx.lineWidth = 2;
       this.ctx.strokeRect(1, 1, this.logicalWidth - 2, this.logicalHeight - 2);
-
-      this.ctx.fillStyle = "#e6e9ef";
-      this.ctx.font = "600 28px system-ui, sans-serif";
-      this.ctx.textAlign = "center";
-      this.ctx.textBaseline = "middle";
-      this.ctx.fillText(
-        `Canvas Ready (${this.logicalWidth} × ${this.logicalHeight})`,
-        this.logicalWidth / 2,
-        this.logicalHeight / 2
-      );
     }
 
     destroy() {
@@ -89,24 +152,58 @@
   }
 
   /**
-   * Placeholder manager for keyboard, mouse, and touch input.
+   * Manages keyboard input with held and single-frame edge detection.
    */
   class InputManager {
     constructor() {
       this.keys = new Set();
+      this.justPressed = new Set();
       this.pointer = { x: 0, y: 0, down: false };
     }
 
     init() {
-      // TODO: Attach keyboard, mouse, and touch event listeners
+      window.addEventListener("keydown", this.onKeyDown);
+      window.addEventListener("keyup", this.onKeyUp);
+      window.addEventListener("blur", this.clearAll);
+    }
+
+    onKeyDown = (event) => {
+      const code = event.code;
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+        event.preventDefault();
+      }
+      if (!this.keys.has(code)) {
+        this.justPressed.add(code);
+      }
+      this.keys.add(code);
+    };
+
+    onKeyUp = (event) => {
+      this.keys.delete(event.code);
+    };
+
+    clearAll = () => {
+      this.keys.clear();
+      this.justPressed.clear();
+    };
+
+    isDown(code) {
+      return this.keys.has(code);
+    }
+
+    wasPressed(code) {
+      return this.justPressed.has(code);
     }
 
     update() {
-      // TODO: Flush per-frame input state (e.g., pressed/released edge triggers)
+      // Clear single-frame edge triggers at the end of each update
+      this.justPressed.clear();
     }
 
     destroy() {
-      // TODO: Remove event listeners
+      window.removeEventListener("keydown", this.onKeyDown);
+      window.removeEventListener("keyup", this.onKeyUp);
+      window.removeEventListener("blur", this.clearAll);
     }
   }
 
@@ -137,7 +234,7 @@
     }
 
     setVolume(value) {
-      this.volume = Math.max(0, Math.min(1, value));
+      this.volume = Utils.clamp(value, 0, 1);
     }
   }
 
@@ -169,53 +266,178 @@
   }
 
   /**
-   * Placeholder manager for switching and updating game states/scenes.
+   * Base class for scenes (e.g., Menu, Playing, Game Over).
    */
-  class GameStateManager {
+  class Scene {
+    enter(/* game, params */) {}
+    exit(/* game */) {}
+    pause(/* game */) {}
+    resume(/* game */) {}
+    update(/* dt, game */) {}
+    render(/* renderer, game */) {}
+  }
+
+  /**
+   * Manages scene registration, switching, and lifecycle forwarding.
+   */
+  class SceneManager {
     constructor() {
-      this.states = new Map();
+      this.scenes = new Map();
       this.currentName = null;
-      this.currentState = null;
+      this.currentScene = null;
     }
 
-    register(name, state) {
-      this.states.set(name, state);
+    register(name, scene) {
+      this.scenes.set(name, scene);
     }
 
-    change(name, params = {}) {
-      const nextState = this.states.get(name);
-      if (!nextState) {
-        console.warn(`GameStateManager: state "${name}" is not registered.`);
+    switchTo(name, game, params = {}) {
+      const nextScene = this.scenes.get(name);
+      if (!nextScene) {
+        console.warn(`SceneManager: scene "${name}" is not registered.`);
         return;
       }
 
-      if (this.currentState && typeof this.currentState.exit === "function") {
-        this.currentState.exit();
+      if (this.currentScene) {
+        this.currentScene.exit(game);
       }
 
       this.currentName = name;
-      this.currentState = nextState;
+      this.currentScene = nextScene;
+      this.currentScene.enter(game, params);
+    }
 
-      if (typeof this.currentState.enter === "function") {
-        this.currentState.enter(params);
+    restartCurrent(game, params = {}) {
+      if (!this.currentName) return;
+      this.switchTo(this.currentName, game, params);
+    }
+
+    update(dt, game) {
+      if (this.currentScene) {
+        this.currentScene.update(dt, game);
       }
     }
 
-    update(dt) {
-      if (this.currentState && typeof this.currentState.update === "function") {
-        this.currentState.update(dt);
-      }
-    }
-
-    render(renderer) {
-      if (this.currentState && typeof this.currentState.render === "function") {
-        this.currentState.render(renderer);
+    render(renderer, game) {
+      if (this.currentScene) {
+        this.currentScene.render(renderer, game);
       }
     }
   }
 
   /**
-   * Main game bootstrap and requestAnimationFrame loop.
+   * Built-in Menu scene.
+   */
+  class MenuScene extends Scene {
+    update(dt, game) {
+      if (game.input.wasPressed("Enter") || game.input.wasPressed("Space")) {
+        game.startGame();
+      }
+    }
+
+    render(renderer) {
+      const cx = renderer.logicalWidth / 2;
+      const cy = renderer.logicalHeight / 2;
+
+      renderer.drawText("2D GAME ENGINE", cx, cy - 48, {
+        font: "700 48px system-ui, sans-serif",
+      });
+      renderer.drawText("Press Enter or Space to Start", cx, cy + 20, {
+        color: "#9aa4b2",
+        font: "500 22px system-ui, sans-serif",
+      });
+    }
+  }
+
+  /**
+   * Built-in Gameplay scene demonstrating FPS-independent movement.
+   */
+  class PlayScene extends Scene {
+    enter() {
+      this.elapsedTime = 0;
+      this.player = {
+        x: LOGICAL_WIDTH / 2 - 24,
+        y: LOGICAL_HEIGHT / 2 - 24,
+        w: 48,
+        h: 48,
+        speed: 360, // pixels per second (FPS-independent)
+      };
+    }
+
+    update(dt, game) {
+      this.elapsedTime += dt;
+
+      let moveX = 0;
+      let moveY = 0;
+
+      if (game.input.isDown("ArrowLeft") || game.input.isDown("KeyA")) moveX -= 1;
+      if (game.input.isDown("ArrowRight") || game.input.isDown("KeyD")) moveX += 1;
+      if (game.input.isDown("ArrowUp") || game.input.isDown("KeyW")) moveY -= 1;
+      if (game.input.isDown("ArrowDown") || game.input.isDown("KeyS")) moveY += 1;
+
+      // Normalize diagonal movement so speed stays constant in all directions
+      if (moveX !== 0 && moveY !== 0) {
+        const inv = 1 / Math.SQRT2;
+        moveX *= inv;
+        moveY *= inv;
+      }
+
+      this.player.x += moveX * this.player.speed * dt;
+      this.player.y += moveY * this.player.speed * dt;
+
+      // Clamp player inside logical canvas bounds
+      this.player.x = Utils.clamp(this.player.x, 0, LOGICAL_WIDTH - this.player.w);
+      this.player.y = Utils.clamp(this.player.y, 0, LOGICAL_HEIGHT - this.player.h);
+    }
+
+    render(renderer, game) {
+      const ctx = renderer.ctx;
+
+      // Draw player
+      ctx.fillStyle = "#4f8cff";
+      ctx.fillRect(this.player.x, this.player.y, this.player.w, this.player.h);
+
+      // HUD
+      renderer.drawText(`Time: ${Utils.formatTime(this.elapsedTime)}`, 24, 28, {
+        align: "left",
+        font: "600 18px system-ui, sans-serif",
+      });
+      renderer.drawText(`FPS: ${game.fps}`, LOGICAL_WIDTH - 24, 28, {
+        align: "right",
+        color: "#9aa4b2",
+        font: "600 18px system-ui, sans-serif",
+      });
+      renderer.drawText(
+        "Move: WASD / Arrows  |  Pause: P / Esc  |  Restart: R",
+        LOGICAL_WIDTH / 2,
+        LOGICAL_HEIGHT - 24,
+        {
+          color: "#9aa4b2",
+          font: "500 15px system-ui, sans-serif",
+        }
+      );
+
+      // Pause overlay
+      if (game.state === GameState.PAUSED) {
+        renderer.drawOverlay();
+        renderer.drawText("PAUSED", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 20, {
+          font: "700 42px system-ui, sans-serif",
+        });
+        renderer.drawText(
+          "Press P / Esc to Resume  |  R to Restart",
+          LOGICAL_WIDTH / 2,
+          LOGICAL_HEIGHT / 2 + 28,
+          {
+            color: "#cbd5e1",
+            font: "500 20px system-ui, sans-serif",
+          }
+        );
+      }
+    }
+  }
+
+  /**
+   * Main game engine managing loop, delta time, state, scenes, and pause/restart.
    */
   class Game {
     constructor(canvas) {
@@ -223,18 +445,40 @@
       this.input = new InputManager();
       this.audio = new AudioManager();
       this.assets = new AssetManager();
-      this.states = new GameStateManager();
+      this.scenes = new SceneManager();
 
+      this.state = GameState.MENU;
       this.rafId = null;
       this.lastTimestamp = 0;
       this.running = false;
+      this.paused = false;
+
+      // Timing metrics
+      this.deltaTime = 0;
+      this.fps = 0;
+      this._fpsTimer = 0;
+      this._frameCount = 0;
     }
 
     init() {
       this.renderer.init();
       this.input.init();
       this.audio.init();
+
+      // Register default scenes
+      this.scenes.register(GameState.MENU, new MenuScene());
+      this.scenes.register(GameState.PLAYING, new PlayScene());
+      this.scenes.switchTo(GameState.MENU, this);
+
+      // Auto-pause when tab loses visibility during gameplay
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
     }
+
+    onVisibilityChange = () => {
+      if (document.hidden && this.state === GameState.PLAYING) {
+        this.pause();
+      }
+    };
 
     start() {
       if (this.running) return;
@@ -251,25 +495,99 @@
       }
     }
 
+    setState(nextState) {
+      this.state = nextState;
+      this.paused = nextState === GameState.PAUSED;
+    }
+
+    startGame() {
+      this.setState(GameState.PLAYING);
+      this.scenes.switchTo(GameState.PLAYING, this);
+    }
+
+    pause() {
+      if (this.state !== GameState.PLAYING) return;
+      this.setState(GameState.PAUSED);
+      if (this.scenes.currentScene) {
+        this.scenes.currentScene.pause(this);
+      }
+    }
+
+    resume() {
+      if (this.state !== GameState.PAUSED) return;
+      this.setState(GameState.PLAYING);
+      this.lastTimestamp = performance.now();
+      if (this.scenes.currentScene) {
+        this.scenes.currentScene.resume(this);
+      }
+    }
+
+    togglePause() {
+      if (this.state === GameState.PLAYING) {
+        this.pause();
+      } else if (this.state === GameState.PAUSED) {
+        this.resume();
+      }
+    }
+
+    restart() {
+      if (this.state === GameState.PLAYING || this.state === GameState.PAUSED || this.state === GameState.GAME_OVER) {
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this);
+        this.lastTimestamp = performance.now();
+      }
+    }
+
+    handleGlobalInput() {
+      if (this.input.wasPressed("KeyP") || this.input.wasPressed("Escape")) {
+        this.togglePause();
+      }
+      if (this.input.wasPressed("KeyR")) {
+        this.restart();
+      }
+    }
+
     loop = (timestamp) => {
       if (!this.running) return;
 
-      const dt = Math.min((timestamp - this.lastTimestamp) / 1000, MAX_DELTA_TIME);
+      const rawDt = (timestamp - this.lastTimestamp) / 1000;
       this.lastTimestamp = timestamp;
+      this.deltaTime = Utils.clamp(rawDt, 0, MAX_DELTA_TIME);
 
-      this.update(dt);
+      // FPS counter updated once per second
+      this._fpsTimer += rawDt;
+      this._frameCount += 1;
+      if (this._fpsTimer >= 1) {
+        this.fps = Math.round(this._frameCount / this._fpsTimer);
+        this._fpsTimer = 0;
+        this._frameCount = 0;
+      }
+
+      this.update(this.deltaTime);
       this.render();
 
       this.rafId = requestAnimationFrame(this.loop);
     };
 
     update(dt) {
-      this.states.update(dt);
+      this.handleGlobalInput();
+
+      if (!this.paused) {
+        this.scenes.update(dt, this);
+      }
+
       this.input.update();
     }
 
     render() {
-      this.renderer.render(this.states);
+      this.renderer.render(this);
+    }
+
+    destroy() {
+      this.stop();
+      this.renderer.destroy();
+      this.input.destroy();
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
     }
   }
 
@@ -281,5 +599,6 @@
 
     // Exposed for quick debugging in DevTools
     window.game = game;
+    window.GameUtils = Utils;
   });
 })();
