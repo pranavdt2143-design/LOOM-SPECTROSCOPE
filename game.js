@@ -2202,6 +2202,69 @@
       ],
       showTutorial: false,
     },
+    {
+      level: 3,
+      objective: "Use both beam splitters and multi-bounce chains to unlock all 3 locks.",
+      timeLimit: 300,
+      hasFloorObstacles: false,
+      spectroscope: {
+        x: 165,
+        y: 365,
+        bands: [
+          { name: "Red", color: "#ef4444", absorption: 0.40 },
+          { name: "Yellow", color: "#facc15", absorption: 0.50 },
+          { name: "Green", color: "#22c55e", absorption: 0.60 },
+          { name: "Blue", color: "#3b82f6", absorption: 0.70 },
+        ],
+      },
+      bumpers: [
+        [365, 220, 485, 250, "lvl3-bumper-nw"],
+        [825, 215, 955, 265, "lvl3-bumper-ne"],
+        [1035, 345, 1085, 475, "lvl3-bumper-e"],
+        [835, 600, 965, 555, "lvl3-bumper-se"],
+        [385, 585, 515, 550, "lvl3-bumper-sw"],
+      ],
+      tangledThreads: [
+        [520, 290, 520, 465, "#d8c7af"],
+        [640, 230, 640, 355, "#c9a67c"],
+        [640, 445, 640, 580, "#c9a67c"],
+        [765, 315, 860, 415, "#b89c7d"],
+      ],
+      splitters: [
+        { x: 430, y: 395, radius: 22, splitAngle: 0.58, label: "lvl3-splitter-west" },
+        { x: 745, y: 265, radius: 22, splitAngle: 0.48, label: "lvl3-splitter-east" },
+      ],
+      locks: [
+        {
+          x: 245,
+          y: 575,
+          colorName: "Red",
+          colorHex: "#ef4444",
+          acceptAngle: 0, // expects reflected light from the SW bumper
+          tolerance: 1.1,
+          label: "Red Lock",
+        },
+        {
+          x: 1125,
+          y: 255,
+          colorName: "Green",
+          colorHex: "#22c55e",
+          acceptAngle: Math.PI, // expects light from the NE splitter/bumper
+          tolerance: 1.1,
+          label: "Green Lock",
+        },
+        {
+          x: 745,
+          y: 615,
+          colorName: "Blue",
+          colorHex: "#3b82f6",
+          acceptAngle: 0, // expects reflected light from the SE bumper
+          tolerance: 1.1,
+          label: "Blue Lock",
+        },
+      ],
+      showTutorial: false,
+    },
   ];
 
   /**
@@ -2563,6 +2626,11 @@
         this.currentLevel = 2;
         this.setState(GameState.PLAYING);
         this.scenes.switchTo(GameState.PLAYING, this, { level: 2 });
+      }
+      if (this.input.wasPressed("Digit3")) {
+        this.currentLevel = 3;
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this, { level: 3 });
       }
     }
 
