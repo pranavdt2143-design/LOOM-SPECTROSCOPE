@@ -974,7 +974,20 @@
    * entering within its receptor direction cone.
    */
   class ElementalLock {
-    constructor({ x, y, radius = 26, colorName, colorHex, acceptAngle, tolerance = 1.1, label = "" }) {
+    constructor({
+      x,
+      y,
+      radius = 26,
+      colorName,
+      colorHex,
+      acceptAngle,
+      tolerance = 1.1,
+      label = "",
+      minBounces = 0,
+      requiresSplitter = false,
+      requiresLock = null,
+      sequenceOrder = null,
+    }) {
       this.x = x;
       this.y = y;
       this.radius = radius;
@@ -987,6 +1000,14 @@
       this.tolerance = tolerance; // half-angle cone in radians
       this.label = label || colorName;
 
+      // Complex validation rules
+      this.minBounces = minBounces;
+      this.requiresSplitter = requiresSplitter;
+      this.requiresLock = requiresLock; // label of prerequisite lock
+      this.sequenceOrder = sequenceOrder;
+      this.prerequisiteMet = true;
+      this.lastFailReason = "";
+
       this.charge = 0; // 0..1 activation progress
       this.chargeRate = 1.35; // seconds ~0.74s to unlock
       this.decayRate = 0.65;
@@ -998,14 +1019,34 @@
     }
 
     /**
-     * Checks if a ray hitting this lock matches color and direction.
-     * incomingDx/incomingDy point along the beam's travel direction.
+     * Checks if a ray hitting this lock matches color, direction, bounce chain,
+     * splitter usage, and prerequisite lock dependencies.
      */
-    validateHit(colorName, incomingDx, incomingDy) {
+    validateHit(colorName, incomingDx, incomingDy, meta = {}) {
       if (this.unlocked) return true;
+
+      if (!this.prerequisiteMet) {
+        this.receivingWrongBeam = true;
+        this.lastFailReason = `Requires ${this.requiresLock}`;
+        return false;
+      }
 
       if (colorName !== this.colorName) {
         this.receivingWrongBeam = true;
+        this.lastFailReason = `Need ${this.colorName}`;
+        return false;
+      }
+
+      const bounceCount = meta.bounce || 0;
+      if (bounceCount < this.minBounces) {
+        this.receivingWrongBeam = true;
+        this.lastFailReason = `Need ${this.minBounces}+ bounce`;
+        return false;
+      }
+
+      if (this.requiresSplitter && !meta.viaSplitter) {
+        this.receivingWrongBeam = true;
+        this.lastFailReason = "Use splitter";
         return false;
       }
 
@@ -1013,16 +1054,21 @@
       const dot = -(incomingDx * this.nx + incomingDy * this.ny);
       if (dot >= Math.cos(this.tolerance)) {
         this.receivingCorrectBeam = true;
+        this.lastFailReason = "";
         return true;
       }
 
       this.receivingWrongBeam = true;
+      this.lastFailReason = "Wrong angle";
       return false;
     }
 
-    beginFrame() {
+    beginFrame(unlockedLabels = null) {
       this.receivingCorrectBeam = false;
       this.receivingWrongBeam = false;
+      this.lastFailReason = "";
+      this.prerequisiteMet =
+        !this.requiresLock || (unlockedLabels && unlockedLabels.has(this.requiresLock));
     }
 
     update(dt) {
@@ -1171,12 +1217,21 @@
         ctx.stroke();
       }
 
-      // Label below lock
+      // Label below lock (+ failure reason / sequence order badge)
       ctx.fillStyle = "#f5efe2";
       ctx.font = "600 12px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillText(this.label.toUpperCase(), this.x, this.y + this.radius + 10);
+      const labelText = this.sequenceOrder
+        ? `#${this.sequenceOrder} ${this.label}`
+        : this.label;
+      ctx.fillText(labelText.toUpperCase(), this.x, this.y + this.radius + 10);
+
+      if (this.lastFailReason && !this.unlocked && !this.receivingCorrectBeam) {
+        ctx.fillStyle = "#fca5a5";
+        ctx.font = "600 11px system-ui, sans-serif";
+        ctx.fillText(this.lastFailReason, this.x, this.y + this.radius + 25);
+      }
 
       // Unlock burst particles
       for (const p of this.particles) {
@@ -1434,8 +1489,11 @@
     clearFrame() {
       this.beams = [];
       this.hits = [];
+      const unlockedLabels = new Set(
+        this.locks.filter((l) => l.unlocked).map((l) => l.label)
+      );
       for (const lock of this.locks) {
-        lock.beginFrame();
+        lock.beginFrame(unlockedLabels);
       }
     }
 
@@ -1577,7 +1635,10 @@
         });
 
         if (hit.segment.lock && id) {
-          hit.segment.lock.validateHit(id, dx, dy);
+          hit.segment.lock.validateHit(id, dx, dy, {
+            bounce,
+            viaSplitter: splitDepth > 0,
+          });
         }
 
         if (hit.segment.tangledThread) {
