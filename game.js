@@ -1192,6 +1192,96 @@
   }
 
   /**
+   * Optical beam splitter.
+   * Divides an incoming light beam into multiple simultaneous child beams
+   * propagating in different directions with independent collisions/bounces.
+   */
+  class BeamSplitter {
+    constructor({ x, y, radius = 22, splitAngle = 0.55, label = "splitter" }) {
+      this.x = x;
+      this.y = y;
+      this.radius = radius;
+      this.splitAngle = splitAngle; // radians offset for each split ray (+/-)
+      this.label = label;
+      this.flash = 0;
+      this.lastColor = "#e0f2fe";
+      this.pulseTime = 0;
+    }
+
+    notifyHit(color) {
+      this.flash = 1;
+      this.lastColor = color;
+    }
+
+    update(dt) {
+      this.pulseTime += dt;
+      this.flash = Math.max(0, this.flash - dt * 4);
+    }
+
+    render(ctx) {
+      ctx.save();
+
+      // Active glow halo when splitting a beam
+      if (this.flash > 0.05) {
+        const grad = ctx.createRadialGradient(
+          this.x,
+          this.y,
+          4,
+          this.x,
+          this.y,
+          this.radius * 2.1
+        );
+        grad.addColorStop(0, this.lastColor);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.globalAlpha = this.flash * 0.45;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // Drop shadow
+      ctx.fillStyle = "rgba(18, 10, 5, 0.38)";
+      ctx.beginPath();
+      ctx.arc(this.x + 2, this.y + 4, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating diamond crystal housing
+      ctx.translate(this.x, this.y);
+      ctx.rotate(Math.sin(this.pulseTime * 1.4) * 0.06);
+
+      ctx.fillStyle = "rgba(186, 230, 253, 0.25)";
+      ctx.strokeStyle = this.flash > 0.1 ? this.lastColor : "#bae6fd";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -this.radius);
+      ctx.lineTo(this.radius, 0);
+      ctx.lineTo(0, this.radius);
+      ctx.lineTo(-this.radius, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Internal half-silvered mirror line
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-this.radius * 0.55, -this.radius * 0.55);
+      ctx.lineTo(this.radius * 0.55, this.radius * 0.55);
+      ctx.stroke();
+
+      // Brass center rivet
+      ctx.fillStyle = "#d9a959";
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Physical angled reflective bumper wall.
    * Stores endpoints, unit normal, thickness, and hit-flash state for
    * visual feedback during multi-bounce reflection chains.
@@ -1300,12 +1390,17 @@
     constructor() {
       this.segments = [];
       this.locks = [];
+      this.splitters = [];
       this.beams = [];
       this.hits = [];
     }
 
     setLocks(locks) {
       this.locks = locks;
+    }
+
+    setSplitters(splitters) {
+      this.splitters = splitters;
     }
 
     /**
@@ -1410,6 +1505,31 @@
         }
       }
 
+      // Check beam splitters
+      for (const splitter of this.splitters) {
+        const fx = ox - splitter.x;
+        const fy = oy - splitter.y;
+        const b = 2 * (fx * dx + fy * dy);
+        const c = fx * fx + fy * fy - splitter.radius * splitter.radius;
+        const disc = b * b - 4 * c;
+        if (disc < 0) continue;
+
+        const t = (-b - Math.sqrt(disc)) / 2;
+        if (t > eps && t <= maxLength && (!closest || t < closest.t)) {
+          const hx = ox + dx * t;
+          const hy = oy + dy * t;
+          const len = Math.hypot(hx - splitter.x, hy - splitter.y) || 1;
+          closest = {
+            x: hx,
+            y: hy,
+            t,
+            nx: (hx - splitter.x) / len,
+            ny: (hy - splitter.y) / len,
+            segment: { reflective: false, label: splitter.label, splitter },
+          };
+        }
+      }
+
       return closest;
     }
 
@@ -1426,6 +1546,8 @@
       maxBounces = 4,
       alpha = 0.85,
       id = null,
+      splitDepth = 0,
+      maxSplits = 2,
     }) {
       let ox = originX;
       let oy = originY;
@@ -1460,6 +1582,32 @@
 
         if (hit.segment.tangledThread) {
           hit.segment.tangledThread.notifyHit();
+        }
+
+        if (hit.segment.splitter) {
+          const sp = hit.segment.splitter;
+          sp.notifyHit(color);
+          if (splitDepth < maxSplits && remaining > 10) {
+            const incomingAngle = Math.atan2(dy, dx);
+            const childOffsets = [-sp.splitAngle, sp.splitAngle];
+            for (const offset of childOffsets) {
+              const childAngle = incomingAngle + offset;
+              this.traceBeam({
+                originX: sp.x + Math.cos(childAngle) * (sp.radius + 2),
+                originY: sp.y + Math.sin(childAngle) * (sp.radius + 2),
+                angle: childAngle,
+                color,
+                width: Math.max(2, width * 0.85),
+                maxLength: remaining,
+                maxBounces: Math.max(1, maxBounces - bounce),
+                alpha: alpha * 0.9,
+                id,
+                splitDepth: splitDepth + 1,
+                maxSplits,
+              });
+            }
+          }
+          break;
         }
 
         if (!hit.segment.reflective) {
@@ -1990,6 +2138,7 @@
         [820, 225, 920, 345, "level1-bumper"],
       ],
       tangledThreads: [],
+      splitters: [],
       locks: [
         {
           x: 640,
@@ -2027,6 +2176,9 @@
         [635, 315, 635, 475, "#d8c7af"],
         [700, 370, 815, 395, "#c9a67c"],
         [375, 295, 465, 355, "#b89c7d"],
+      ],
+      splitters: [
+        { x: 760, y: 280, radius: 22, splitAngle: 0.52, label: "lvl2-splitter" },
       ],
       locks: [
         {
@@ -2098,6 +2250,10 @@
         this.beamEngine.segments.push(thread.toSegment());
       }
 
+      // Beam splitters (divide incoming beams into multiple simultaneous rays)
+      this.splitters = (cfg.splitters || []).map((s) => new BeamSplitter(s));
+      this.beamEngine.setSplitters(this.splitters);
+
       // Elemental locks
       this.locks = cfg.locks.map((lockCfg) => new ElementalLock(lockCfg));
       this.beamEngine.setLocks(this.locks);
@@ -2123,6 +2279,9 @@
       this.environment.update(dt);
       for (const bumper of this.bumpers) {
         bumper.update(dt);
+      }
+      for (const splitter of this.splitters) {
+        splitter.update(dt);
       }
       for (const thread of this.tangledThreads) {
         thread.beginFrame();
@@ -2226,6 +2385,11 @@
 
       // 4. Render incoming white light & dynamic reflected colored beams
       this.spectroscope.renderLight(ctx, this.beamEngine);
+
+      // 4.5. Render beam splitters
+      for (const splitter of this.splitters) {
+        splitter.render(ctx);
+      }
 
       // 5. Render elemental lock & completion ring
       for (const lock of this.locks) {
