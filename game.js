@@ -2322,6 +2322,80 @@
       ],
       showTutorial: false,
     },
+    {
+      level: 4,
+      objective: "Time the moving warp threads to unlock all 4 elemental locks via indirect reflections.",
+      timeLimit: 300,
+      hasFloorObstacles: false,
+      spectroscope: {
+        x: 612,
+        y: 350,
+        bands: [
+          { name: "Red", color: "#ef4444", absorption: 0.38 },
+          { name: "Yellow", color: "#facc15", absorption: 0.50 },
+          { name: "Green", color: "#22c55e", absorption: 0.62 },
+          { name: "Blue", color: "#3b82f6", absorption: 0.74 },
+        ],
+      },
+      bumpers: [
+        [240, 215, 360, 255, "lvl4-bumper-nw"],
+        [920, 255, 1040, 215, "lvl4-bumper-ne"],
+        [1085, 355, 1115, 495, "lvl4-bumper-e"],
+        [925, 595, 1045, 545, "lvl4-bumper-se"],
+        [235, 545, 355, 595, "lvl4-bumper-sw"],
+        [165, 355, 195, 495, "lvl4-bumper-w"],
+      ],
+      tangledThreads: [
+        [430, 250, 430, 395, "#d8c7af", { dx: 0, dy: 65, speed: 1.55, phase: 0 }],
+        [850, 250, 850, 395, "#d8c7af", { dx: 0, dy: 65, speed: 1.55, phase: Math.PI }],
+        [520, 240, 760, 240, "#c9a67c", { dx: 55, dy: 0, speed: 1.2, phase: 0.7 }],
+        [520, 510, 760, 510, "#c9a67c", { dx: -55, dy: 0, speed: 1.2, phase: 2.3 }],
+        [345, 415, 430, 495, "#b89c7d"],
+      ],
+      splitters: [
+        { x: 350, y: 340, radius: 22, splitAngle: 0.55, label: "lvl4-splitter-w" },
+        { x: 930, y: 340, radius: 22, splitAngle: 0.55, label: "lvl4-splitter-e" },
+      ],
+      locks: [
+        {
+          x: 165,
+          y: 255,
+          colorName: "Red",
+          colorHex: "#ef4444",
+          acceptAngle: Math.PI / 2, // expects light reflected from the west side
+          tolerance: 1.05,
+          label: "Red Lock",
+        },
+        {
+          x: 1115,
+          y: 255,
+          colorName: "Yellow",
+          colorHex: "#facc15",
+          acceptAngle: Math.PI / 2, // expects light reflected from the east side
+          tolerance: 1.05,
+          label: "Yellow Lock",
+        },
+        {
+          x: 165,
+          y: 595,
+          colorName: "Green",
+          colorHex: "#22c55e",
+          acceptAngle: 0, // expects light reflected from the SW bumper
+          tolerance: 1.05,
+          label: "Green Lock",
+        },
+        {
+          x: 1115,
+          y: 595,
+          colorName: "Blue",
+          colorHex: "#3b82f6",
+          acceptAngle: Math.PI, // expects light reflected from the SE bumper
+          tolerance: 1.05,
+          label: "Blue Lock",
+        },
+      ],
+      showTutorial: false,
+    },
   ];
 
   /**
@@ -2722,6 +2796,11 @@
         this.currentLevel = 3;
         this.setState(GameState.PLAYING);
         this.scenes.switchTo(GameState.PLAYING, this, { level: 3 });
+      }
+      if (this.input.wasPressed("Digit4")) {
+        this.currentLevel = 4;
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this, { level: 4 });
       }
     }
 
