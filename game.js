@@ -7,6 +7,152 @@
   const MAX_DELTA_TIME = 0.05; // Clamp dt to 50ms to prevent simulation spikes
 
   /**
+   * Handles juice & visual effects: camera shake, smooth scene transitions,
+   * ambient loft vignette, reflection sparks, and victory confetti particles.
+   */
+  class EffectsManager {
+    constructor() {
+      this.shakeTime = 0;
+      this.shakeIntensity = 0;
+      this.fadeAlpha = 0; // 0..1 smooth fade-in transition overlay
+      this.sparks = [];
+      this.confetti = [];
+    }
+
+    shake(intensity = 6, duration = 0.2) {
+      this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+      this.shakeTime = Math.max(this.shakeTime, duration);
+    }
+
+    triggerTransition() {
+      this.fadeAlpha = 1;
+    }
+
+    spawnSpark(x, y, color) {
+      if (this.sparks.length > 90) return;
+      const a = Utils.randomRange(0, Math.PI * 2);
+      const speed = Utils.randomRange(40, 140);
+      this.sparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        color,
+        life: Utils.randomRange(0.15, 0.35),
+        maxLife: 0.35,
+        r: Utils.randomRange(1.2, 2.6),
+      });
+    }
+
+    spawnVictoryConfetti(width) {
+      const colors = ["#ef4444", "#facc15", "#22c55e", "#3b82f6", "#8b5cf6", "#f5efe2"];
+      for (let i = 0; i < 65; i += 1) {
+        this.confetti.push({
+          x: Utils.randomRange(80, width - 80),
+          y: Utils.randomRange(-140, 40),
+          vx: Utils.randomRange(-45, 45),
+          vy: Utils.randomRange(90, 210),
+          size: Utils.randomRange(4, 8),
+          color: colors[i % colors.length],
+          rot: Utils.randomRange(0, Math.PI * 2),
+          vrot: Utils.randomRange(-4, 4),
+          life: Utils.randomRange(2.5, 4.5),
+        });
+      }
+    }
+
+    clearParticles() {
+      this.sparks = [];
+      this.confetti = [];
+    }
+
+    update(dt) {
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        if (this.shakeTime === 0) this.shakeIntensity = 0;
+      }
+
+      if (this.fadeAlpha > 0) {
+        this.fadeAlpha = Math.max(0, this.fadeAlpha - dt * 2.4);
+      }
+
+      for (let i = this.sparks.length - 1; i >= 0; i -= 1) {
+        const s = this.sparks[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.life -= dt;
+        if (s.life <= 0) this.sparks.splice(i, 1);
+      }
+
+      for (let i = this.confetti.length - 1; i >= 0; i -= 1) {
+        const c = this.confetti[i];
+        c.x += c.vx * dt;
+        c.y += c.vy * dt;
+        c.rot += c.vrot * dt;
+        c.life -= dt;
+        if (c.life <= 0 || c.y > LOGICAL_HEIGHT + 20) {
+          this.confetti.splice(i, 1);
+        }
+      }
+    }
+
+    applyCameraShake(ctx) {
+      if (this.shakeTime <= 0) return;
+      const sx = (Math.random() - 0.5) * 2 * this.shakeIntensity;
+      const sy = (Math.random() - 0.5) * 2 * this.shakeIntensity;
+      ctx.translate(sx, sy);
+    }
+
+    renderAmbientLighting(ctx, width, height) {
+      ctx.save();
+      const vig = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        width * 0.25,
+        width / 2,
+        height / 2,
+        width * 0.65
+      );
+      vig.addColorStop(0, "rgba(255, 232, 180, 0.04)");
+      vig.addColorStop(1, "rgba(12, 8, 5, 0.36)");
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+
+    renderParticles(ctx) {
+      ctx.save();
+      // Reflection sparks
+      for (const s of this.sparks) {
+        ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Victory confetti
+      ctx.globalAlpha = 1;
+      for (const c of this.confetti) {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.rot);
+        ctx.fillStyle = c.color;
+        ctx.fillRect(-c.size / 2, -c.size / 4, c.size, c.size / 2);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    renderTransition(ctx, width, height) {
+      if (this.fadeAlpha <= 0.01) return;
+      ctx.save();
+      ctx.fillStyle = `rgba(11, 13, 18, ${this.fadeAlpha})`;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+  }
+
+  /**
    * High-level game states.
    */
   const GameState = Object.freeze({
@@ -847,9 +993,11 @@
       const stripeCount = 6;
       const stripeH = clothH / stripeCount;
 
+      // Subtle cloth ripple along bottom edge of woven tapestry
+      const clothWave = Math.sin(this.time * 2.0 + (isMain ? 0 : 1.5)) * 1.5;
       for (let i = 0; i < stripeCount; i += 1) {
         ctx.fillStyle = this.threadColors[(i + (isMain ? 0 : 2)) % this.threadColors.length];
-        ctx.fillRect(clothX, clothY + i * stripeH, clothW, stripeH + 0.5);
+        ctx.fillRect(clothX, clothY + i * stripeH + clothWave * 0.35, clothW, stripeH + 0.5);
       }
 
       // Tensioned warp threads stretched vertically across the loom
@@ -2686,6 +2834,8 @@
       this.failed = false;
       this.completionTime = null;
       this.completionAnimTime = 0;
+      game.effects.clearParticles();
+      game.effects.triggerTransition();
 
       this.environment = new TapestryEnvironment(LOGICAL_WIDTH, LOGICAL_HEIGHT);
       if (!cfg.hasFloorObstacles) {
@@ -2801,19 +2951,33 @@
       if (anyBlocked && this.locks.some((l) => !l.unlocked && l.charge > 0.05)) {
         if (this.interruptionTimer <= 0) {
           this.interruptionCount += 1;
+          game.effects.shake(4, 0.14);
         }
         this.interruptionTimer = 0.6;
       }
 
+      // Emit reflection sparks on bumper hits
+      for (const hit of this.beamEngine.hits) {
+        if (hit.segment.reflective && Math.random() < 0.18) {
+          game.effects.spawnSpark(hit.x, hit.y, hit.color);
+        }
+      }
+
       let unlockedCount = 0;
       for (const lock of this.locks) {
+        const wasUnlocked = lock.unlocked;
         lock.update(dt);
+        if (!wasUnlocked && lock.unlocked) {
+          game.effects.shake(6, 0.22);
+        }
         if (lock.unlocked) unlockedCount += 1;
       }
 
       if (!this.allUnlocked && !this.failed && unlockedCount === this.locks.length) {
         this.allUnlocked = true;
         this.completionTime = this.elapsedTime;
+        game.effects.spawnVictoryConfetti(LOGICAL_WIDTH);
+        game.effects.shake(8, 0.3);
       }
     }
 
@@ -2877,6 +3041,9 @@
     render(renderer, game) {
       const ctx = renderer.ctx;
 
+      ctx.save();
+      game.effects.applyCameraShake(ctx);
+
       // 1. Render tapestry weaving loft environment
       this.environment.render(ctx);
 
@@ -2926,12 +3093,20 @@
         );
       }
 
-      // 8. Draw subtle aiming reticle
+      // 8. Draw subtle aiming reticle + ambient lighting + particles
       ctx.strokeStyle = "rgba(245, 239, 226, 0.7)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(game.input.mouse.x, game.input.mouse.y, 9, 0, Math.PI * 2);
       ctx.stroke();
+
+      game.effects.renderAmbientLighting(ctx, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      game.effects.renderParticles(ctx);
+
+      ctx.restore();
+
+      // Smooth fade-in scene transition overlay
+      game.effects.renderTransition(ctx, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
       // 8. Pause canvas dim overlay
       if (game.state === GameState.PAUSED) {
@@ -2963,6 +3138,7 @@
       this.assets = new AssetManager();
       this.scenes = new SceneManager();
       this.hud = new HUDManager(this);
+      this.effects = new EffectsManager();
 
       this.state = GameState.MENU;
       this.currentLevel = 1;
@@ -3139,6 +3315,7 @@
 
       if (!this.paused) {
         this.scenes.update(dt, this);
+        this.effects.update(dt);
       }
 
       this.input.update(dt);
