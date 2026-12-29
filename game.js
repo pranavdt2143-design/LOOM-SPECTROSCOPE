@@ -2551,6 +2551,116 @@
       ],
       showTutorial: false,
     },
+    {
+      level: 6,
+      objective: "Final Tapestry: Master all 5 sequential locks under moving warp thread pressure!",
+      timeLimit: 210,
+      hasFloorObstacles: false,
+      spectroscope: {
+        x: 612,
+        y: 350,
+        bands: [
+          { name: "Red", color: "#ef4444", absorption: 0.34 },
+          { name: "Yellow", color: "#facc15", absorption: 0.46 },
+          { name: "Green", color: "#22c55e", absorption: 0.56 },
+          { name: "Blue", color: "#3b82f6", absorption: 0.66 },
+          { name: "Violet", color: "#8b5cf6", absorption: 0.76 },
+        ],
+      },
+      extraSpectroscopes: [
+        {
+          x: 235,
+          y: 350,
+          angle: -0.32,
+          bands: [
+            { name: "Red", color: "#ef4444", absorption: 0.45 },
+            { name: "Violet", color: "#8b5cf6", absorption: 0.62 },
+          ],
+        },
+      ],
+      bumpers: [
+        [210, 205, 330, 240, "lvl6-bumper-nw"],
+        [950, 240, 1070, 205, "lvl6-bumper-ne"],
+        [1105, 340, 1135, 495, "lvl6-bumper-e"],
+        [945, 605, 1070, 555, "lvl6-bumper-se"],
+        [210, 555, 335, 605, "lvl6-bumper-sw"],
+        [140, 340, 170, 495, "lvl6-bumper-w"],
+      ],
+      tangledThreads: [
+        [425, 240, 425, 385, "#d8c7af", { dx: 0, dy: 75, speed: 1.65, phase: 0 }],
+        [855, 240, 855, 385, "#d8c7af", { dx: 0, dy: 75, speed: 1.65, phase: Math.PI }],
+        [510, 230, 770, 230, "#c9a67c", { dx: 65, dy: 0, speed: 1.45, phase: 0.6 }],
+        [510, 525, 770, 525, "#c9a67c", { dx: -65, dy: 0, speed: 1.45, phase: 2.1 }],
+        [585, 415, 695, 470, "#b89c7d", { dx: 0, dy: -45, speed: 1.8, phase: 1.2 }],
+      ],
+      splitters: [
+        { x: 350, y: 340, radius: 22, splitAngle: 0.54, label: "lvl6-splitter-w" },
+        { x: 930, y: 340, radius: 22, splitAngle: 0.54, label: "lvl6-splitter-e" },
+        { x: 640, y: 585, radius: 22, splitAngle: 0.58, label: "lvl6-splitter-s" },
+      ],
+      locks: [
+        {
+          x: 165,
+          y: 255,
+          colorName: "Red",
+          colorHex: "#ef4444",
+          acceptAngle: Math.PI / 2,
+          tolerance: 0.98,
+          label: "Red Lock",
+          sequenceOrder: 1,
+          minBounces: 1,
+        },
+        {
+          x: 1115,
+          y: 255,
+          colorName: "Yellow",
+          colorHex: "#facc15",
+          acceptAngle: Math.PI / 2,
+          tolerance: 0.98,
+          label: "Yellow Lock",
+          sequenceOrder: 2,
+          requiresLock: "Red Lock",
+          minBounces: 1,
+        },
+        {
+          x: 165,
+          y: 595,
+          colorName: "Green",
+          colorHex: "#22c55e",
+          acceptAngle: 0,
+          tolerance: 0.98,
+          label: "Green Lock",
+          sequenceOrder: 3,
+          requiresLock: "Yellow Lock",
+          requiresSplitter: true,
+        },
+        {
+          x: 1115,
+          y: 595,
+          colorName: "Blue",
+          colorHex: "#3b82f6",
+          acceptAngle: Math.PI,
+          tolerance: 0.98,
+          label: "Blue Lock",
+          sequenceOrder: 4,
+          requiresLock: "Green Lock",
+          minBounces: 1,
+        },
+        {
+          x: 640,
+          y: 215,
+          colorName: "Violet",
+          colorHex: "#8b5cf6",
+          acceptAngle: Math.PI / 2,
+          tolerance: 0.98,
+          label: "Violet Lock",
+          sequenceOrder: 5,
+          requiresLock: "Blue Lock",
+          requiresSplitter: true,
+        },
+      ],
+      showTutorial: false,
+    },
   ];
 
   /**
@@ -2994,6 +3104,11 @@
         this.currentLevel = 5;
         this.setState(GameState.PLAYING);
         this.scenes.switchTo(GameState.PLAYING, this, { level: 5 });
+      }
+      if (this.input.wasPressed("Digit6")) {
+        this.currentLevel = 6;
+        this.setState(GameState.PLAYING);
+        this.scenes.switchTo(GameState.PLAYING, this, { level: 6 });
       }
     }
 
