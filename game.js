@@ -581,33 +581,146 @@
   }
 
   /**
-   * Placeholder manager for sound effects and background music.
+   * Pure Web Audio API sound & ambience manager (no external files required).
    */
   class AudioManager {
     constructor() {
       this.context = null;
-      this.volume = 1;
+      this.masterGain = null;
+      this.ambienceGain = null;
+      this.volume = 0.7;
       this.muted = false;
+      this._unlocked = false;
+      this._lastReflectTime = 0;
+      this._lastMoveTime = 0;
     }
 
     init() {
-      // TODO: Initialize Web Audio API AudioContext on first user gesture
+      const unlock = () => {
+        if (!this._unlocked) {
+          this.ensureContext();
+          this.startAmbience();
+          this._unlocked = true;
+        }
+      };
+      window.addEventListener("pointerdown", unlock, { once: true });
+      window.addEventListener("keydown", unlock, { once: true });
     }
 
-    playSound(/* name, options */) {
-      // TODO: Play a loaded sound effect
-    }
-
-    playMusic(/* name, options */) {
-      // TODO: Play looping background music
-    }
-
-    stopMusic() {
-      // TODO: Stop current background music
+    ensureContext() {
+      if (!this.context) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.context = new AudioCtx();
+        this.masterGain = this.context.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+        this.masterGain.connect(this.context.destination);
+      }
+      if (this.context.state === "suspended") {
+        this.context.resume().catch(() => {});
+      }
+      return this.context;
     }
 
     setVolume(value) {
       this.volume = Utils.clamp(value, 0, 1);
+      if (this.masterGain) {
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      }
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.masterGain) {
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      }
+      return this.muted;
+    }
+
+    startAmbience() {
+      const ctx = this.ensureContext();
+      if (!ctx || this.ambienceGain) return;
+
+      // Soft warm loft drone
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      this.ambienceGain = ctx.createGain();
+
+      osc.type = "triangle";
+      osc.frequency.value = 110;
+      filter.type = "lowpass";
+      filter.frequency.value = 220;
+      this.ambienceGain.gain.value = 0.04;
+
+      osc.connect(filter);
+      filter.connect(this.ambienceGain);
+      this.ambienceGain.connect(this.masterGain);
+      osc.start();
+    }
+
+    playTone(freq, duration = 0.12, type = "sine", gainVal = 0.15, freqEnd = null) {
+      const ctx = this.ensureContext();
+      if (!ctx || this.muted) return;
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (freqEnd !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+      }
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(gainVal, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    playUI() {
+      this.playTone(520, 0.07, "triangle", 0.12, 660);
+    }
+
+    playMoveTick() {
+      const now = performance.now();
+      if (now - this._lastMoveTime < 140) return;
+      this._lastMoveTime = now;
+      this.playTone(180, 0.04, "sine", 0.035, 220);
+    }
+
+    playReflection() {
+      const now = performance.now();
+      if (now - this._lastReflectTime < 220) return;
+      this._lastReflectTime = now;
+      this.playTone(880 + Math.random() * 240, 0.09, "sine", 0.04);
+    }
+
+    playLockUnlock() {
+      this.playTone(523.25, 0.18, "triangle", 0.18, 659.25);
+      setTimeout(() => this.playTone(783.99, 0.28, "sine", 0.18), 90);
+    }
+
+    playInterruption() {
+      this.playTone(210, 0.18, "sawtooth", 0.08, 120);
+    }
+
+    playVictoryMusic() {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, idx) => {
+        setTimeout(() => this.playTone(n, 0.35, "triangle", 0.16), idx * 110);
+      });
+    }
+
+    playFailureEffect() {
+      const notes = [329.63, 277.18, 220];
+      notes.forEach((n, idx) => {
+        setTimeout(() => this.playTone(n, 0.28, "sawtooth", 0.09), idx * 140);
+      });
     }
   }
 
@@ -2320,6 +2433,8 @@
       this.locksEl = document.getElementById("hud-locks");
       this.progressFill = document.getElementById("hud-progress-fill");
       this.timerEl = document.getElementById("hud-timer");
+      this.muteBtn = document.getElementById("hud-mute-btn");
+      this.volumeSlider = document.getElementById("hud-volume-slider");
       this.pauseIndicator = document.getElementById("hud-pause-indicator");
       this.restartBtn = document.getElementById("hud-restart-btn");
       this.successModal = document.getElementById("hud-success-modal");
@@ -2332,11 +2447,28 @@
     }
 
     init() {
-      const handleRestart = () => this.game.restart();
+      const handleRestart = () => {
+        this.game.audio.playUI();
+        this.game.restart();
+      };
       this.restartBtn?.addEventListener("click", handleRestart);
       this.successRestartBtn?.addEventListener("click", handleRestart);
       this.failureRestartBtn?.addEventListener("click", handleRestart);
-      this.nextLevelBtn?.addEventListener("click", () => this.game.nextLevel());
+      this.nextLevelBtn?.addEventListener("click", () => {
+        this.game.audio.playUI();
+        this.game.nextLevel();
+      });
+      this.muteBtn?.addEventListener("click", () => {
+        const muted = this.game.audio.toggleMute();
+        if (this.muteBtn) this.muteBtn.textContent = muted ? "🔇" : "🔊";
+      });
+      this.volumeSlider?.addEventListener("input", (e) => {
+        const val = Number(e.target.value) / 100;
+        this.game.audio.setVolume(val);
+        if (this.muteBtn && !this.game.audio.muted) {
+          this.muteBtn.textContent = val === 0 ? "🔇" : "🔊";
+        }
+      });
     }
 
     setVisible(visible) {
@@ -2894,6 +3026,7 @@
         if (this.elapsedTime >= this.timeLimit) {
           this.failed = true;
           this.retryCooldown = 3.0;
+          game.audio.playFailureEffect();
         }
       } else if (this.allUnlocked) {
         this.completionAnimTime += dt;
@@ -2952,14 +3085,16 @@
         if (this.interruptionTimer <= 0) {
           this.interruptionCount += 1;
           game.effects.shake(4, 0.14);
+          game.audio.playInterruption();
         }
         this.interruptionTimer = 0.6;
       }
 
-      // Emit reflection sparks on bumper hits
+      // Emit reflection sparks & subtle chimes on bumper hits
       for (const hit of this.beamEngine.hits) {
         if (hit.segment.reflective && Math.random() < 0.18) {
           game.effects.spawnSpark(hit.x, hit.y, hit.color);
+          game.audio.playReflection();
         }
       }
 
@@ -2969,6 +3104,7 @@
         lock.update(dt);
         if (!wasUnlocked && lock.unlocked) {
           game.effects.shake(6, 0.22);
+          game.audio.playLockUnlock();
         }
         if (lock.unlocked) unlockedCount += 1;
       }
@@ -2978,6 +3114,7 @@
         this.completionTime = this.elapsedTime;
         game.effects.spawnVictoryConfetti(LOGICAL_WIDTH);
         game.effects.shake(8, 0.3);
+        game.audio.playVictoryMusic();
       }
     }
 
@@ -3251,7 +3388,8 @@
         this.restart();
       }
       if (this.input.wasPressed("KeyM")) {
-        this.audio.muted = !this.audio.muted;
+        const muted = this.audio.toggleMute();
+        if (this.hud.muteBtn) this.hud.muteBtn.textContent = muted ? "🔇" : "🔊";
       }
       if (this.input.wasPressed("KeyN") && this.scenes.currentScene?.allUnlocked) {
         this.nextLevel();

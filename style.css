@@ -180,6 +180,33 @@ body {
   transform: translateY(1px);
 }
 
+.hud-audio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(31, 22, 16, 0.82);
+  border: 1px solid rgba(217, 169, 89, 0.45);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.hud-btn-icon {
+  padding: 3px 7px;
+  font-size: 13px;
+  border: none;
+  background: transparent;
+}
+
+.hud-btn-icon:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.hud-slider {
+  width: 64px;
+  accent-color: #d9a959;
+  cursor: pointer;
+}
+
 .hud-btn-primary {
   background: #c8923e;
   border-color: #f0ca7d;

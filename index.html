@@ -31,6 +31,10 @@
 
         <div class="hud-actions">
           <div class="hud-timer" id="hud-timer">00:00</div>
+          <div class="hud-audio" title="Volume Control">
+            <button type="button" class="hud-btn hud-btn-icon" id="hud-mute-btn" aria-label="Toggle Mute (M)">🔊</button>
+            <input type="range" id="hud-volume-slider" class="hud-slider" min="0" max="100" value="70" aria-label="Volume" />
+          </div>
           <span class="hud-badge hud-pause-indicator hidden" id="hud-pause-indicator">PAUSED</span>
           <button type="button" class="hud-btn" id="hud-restart-btn" title="Restart (R)">↻ Restart</button>
         </div>
