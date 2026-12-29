@@ -36,7 +36,8 @@
             <input type="range" id="hud-volume-slider" class="hud-slider" min="0" max="100" value="70" aria-label="Volume" />
           </div>
           <span class="hud-badge hud-pause-indicator hidden" id="hud-pause-indicator">PAUSED</span>
-          <button type="button" class="hud-btn" id="hud-restart-btn" title="Restart (R)">↻ Restart</button>
+          <button type="button" class="hud-btn" id="hud-levels-btn" title="Choose Level (L)">☰ Levels</button>
+          <button type="button" class="hud-btn" id="hud-restart-btn" title="Restart Current Level (R)">↻ Restart</button>
         </div>
       </header>
 
@@ -68,6 +69,29 @@
           <div class="hud-modal-title">Time Expired</div>
           <div class="hud-modal-text" id="hud-failure-text">The loom's light faded before all locks opened.</div>
           <button type="button" class="hud-btn hud-btn-primary" id="hud-failure-restart-btn">Try Again (R)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Smooth Main Menu & Level Selection Overlay -->
+    <div id="menu-overlay" class="menu-overlay" role="dialog" aria-label="Main Menu">
+      <div class="menu-card">
+        <div class="menu-badge">Tapestry Weaving Loft</div>
+        <h1 class="menu-title">Spectroscope Loom</h1>
+        <p class="menu-subtitle">Disperse white light, bounce beams off angled bumpers, and unlock every elemental lock.</p>
+
+        <div class="menu-actions">
+          <button type="button" class="hud-btn hud-btn-primary menu-play-btn" id="menu-play-btn" title="Start Playing (Enter / Space)">▶ Play Level 1</button>
+        </div>
+
+        <div class="menu-levels-label">Select Level</div>
+        <div class="menu-level-grid" id="menu-level-grid">
+          <button type="button" class="level-tile" data-level="1" title="Tutorial: 1 Bumper, 1 Lock">1</button>
+          <button type="button" class="level-tile" data-level="2" title="3-Node Spectrum & Warp Threads">2</button>
+          <button type="button" class="level-tile" data-level="3" title="Dual Splitters & 3 Locks">3</button>
+          <button type="button" class="level-tile" data-level="4" title="Moving Warp Threads & 4 Locks">4</button>
+          <button type="button" class="level-tile" data-level="5" title="Grand Loom: Sequential Locks">5</button>
+          <button type="button" class="level-tile" data-level="6" title="Final Tapestry: Full Integration">6</button>
         </div>
       </div>
     </div>

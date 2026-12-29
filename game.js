@@ -2435,6 +2435,9 @@
       this.timerEl = document.getElementById("hud-timer");
       this.muteBtn = document.getElementById("hud-mute-btn");
       this.volumeSlider = document.getElementById("hud-volume-slider");
+      this.levelsBtn = document.getElementById("hud-levels-btn");
+      this.menuOverlay = document.getElementById("menu-overlay");
+      this.menuPlayBtn = document.getElementById("menu-play-btn");
       this.pauseIndicator = document.getElementById("hud-pause-indicator");
       this.restartBtn = document.getElementById("hud-restart-btn");
       this.successModal = document.getElementById("hud-success-modal");
@@ -2469,6 +2472,31 @@
           this.muteBtn.textContent = val === 0 ? "🔇" : "🔊";
         }
       });
+      this.levelsBtn?.addEventListener("click", () => {
+        this.game.audio.playUI();
+        this.game.setState(GameState.MENU);
+        this.game.scenes.switchTo(GameState.MENU, this.game);
+        this.setMenuVisible(true);
+      });
+      this.menuPlayBtn?.addEventListener("click", () => {
+        this.game.audio.playUI();
+        this.setMenuVisible(false);
+        this.game.startGame();
+      });
+      document.querySelectorAll(".level-tile").forEach((tile) => {
+        tile.addEventListener("click", () => {
+          const lvl = Number(tile.dataset.level) || 1;
+          this.game.audio.playUI();
+          this.game.currentLevel = lvl;
+          this.setMenuVisible(false);
+          this.game.setState(GameState.PLAYING);
+          this.game.scenes.switchTo(GameState.PLAYING, this.game, { level: lvl });
+        });
+      });
+    }
+
+    setMenuVisible(visible) {
+      this.menuOverlay?.classList.toggle("hidden", !visible);
     }
 
     setVisible(visible) {
@@ -3464,6 +3492,7 @@
 
       const scene = this.scenes.currentScene;
       if (this.state === GameState.PLAYING || this.state === GameState.PAUSED) {
+        this.hud.setMenuVisible(false);
         const unlockedCount = scene?.locks ? scene.locks.filter((l) => l.unlocked).length : 0;
         const totalLocks = scene?.locks ? scene.locks.length : 0;
         this.hud.update({
@@ -3484,6 +3513,7 @@
         });
       } else {
         this.hud.setVisible(false);
+        this.hud.setMenuVisible(true);
       }
     }
 
