@@ -970,142 +970,294 @@
   }
 
   /**
-   * Built-in Gameplay scene demonstrating FPS-independent movement.
+   * Core Mechanic: Shuttle Weft Spectroscope.
+   * Receives incoming white light and disperses it into multiple colored
+   * spectral rays with dark Fraunhofer-style absorption bands.
    */
-  class PlayScene extends Scene {
-    enter() {
-      this.elapsedTime = 0;
-      this.environment = new TapestryEnvironment(LOGICAL_WIDTH, LOGICAL_HEIGHT);
-      this.player = {
-        x: LOGICAL_WIDTH / 2 - 20,
-        y: 440,
-        w: 40,
-        h: 40,
-        speed: 360, // pixels per second (FPS-independent)
-        aimAngle: 0,
-      };
-      this.shots = [];
-      this.fireCooldown = 0;
+  class ShuttleSpectroscope {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.w = 56;
+      this.h = 34;
+      this.speed = 320; // px/s
+      this.angle = 0; // radians (direction of dispersed spectrum)
+      this.rotateSpeed = 2.4; // rad/s for keyboard rotation
+      this.spreadAngle = 0.56; // total angular width of dispersed fan (~32 deg)
+      this.rayLength = 520;
+      this.useMouseAim = false;
+      this.lastMouseX = 0;
+      this.lastMouseY = 0;
+
+      // Incoming white light source (sunlight slit between the arched windows)
+      this.lightSource = { x: LOGICAL_WIDTH / 2, y: 152 };
+
+      // Spectral bands with optional absorption notch positions (0..1 along band)
+      this.bands = [
+        { name: "Red", color: "#ef4444", absorption: 0.42 },
+        { name: "Orange", color: "#f97316", absorption: 0.65 },
+        { name: "Yellow", color: "#facc15", absorption: 0.34 },
+        { name: "Green", color: "#22c55e", absorption: 0.58 },
+        { name: "Cyan", color: "#06b6d4", absorption: null },
+        { name: "Blue", color: "#3b82f6", absorption: 0.48 },
+        { name: "Violet", color: "#8b5cf6", absorption: 0.72 },
+      ];
     }
 
-    update(dt, game) {
-      this.elapsedTime += dt;
-      this.environment.update(dt);
-      this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    get centerX() {
+      return this.x + this.w / 2;
+    }
 
+    get centerY() {
+      return this.y + this.h / 2;
+    }
+
+    update(dt, game, environment) {
+      // 1. FPS-independent translation (WASD / Arrow keys)
       let moveX = 0;
       let moveY = 0;
-
       if (game.input.isDown("ArrowLeft") || game.input.isDown("KeyA")) moveX -= 1;
       if (game.input.isDown("ArrowRight") || game.input.isDown("KeyD")) moveX += 1;
       if (game.input.isDown("ArrowUp") || game.input.isDown("KeyW")) moveY -= 1;
       if (game.input.isDown("ArrowDown") || game.input.isDown("KeyS")) moveY += 1;
 
-      // Normalize diagonal movement so speed stays constant in all directions
       if (moveX !== 0 && moveY !== 0) {
         const inv = 1 / Math.SQRT2;
         moveX *= inv;
         moveY *= inv;
       }
 
-      this.player.x += moveX * this.player.speed * dt;
-      this.player.y += moveY * this.player.speed * dt;
+      this.x += moveX * this.speed * dt;
+      this.y += moveY * this.speed * dt;
+      environment.resolveCollisions(this);
 
-      // Resolve collisions against room boundaries, looms, and workbench
-      this.environment.resolveCollisions(this.player);
+      // 2. Keyboard rotation (Q/E or J/L)
+      let rotInput = 0;
+      if (game.input.isDown("KeyQ") || game.input.isDown("KeyJ")) rotInput -= 1;
+      if (game.input.isDown("KeyE") || game.input.isDown("KeyL")) rotInput += 1;
 
-      // Mouse aiming from player center
-      const px = this.player.x + this.player.w / 2;
-      const py = this.player.y + this.player.h / 2;
-      this.player.aimAngle = game.input.getAimAngle(px, py);
-
-      // Buffered shoot on Left Click or Space
-      const wantsShoot =
-        game.input.consumeBuffer("Mouse0") || game.input.consumeBuffer("Space");
-      if (wantsShoot && this.fireCooldown <= 0) {
-        const speed = 720;
-        this.shots.push({
-          x: px,
-          y: py,
-          vx: Math.cos(this.player.aimAngle) * speed,
-          vy: Math.sin(this.player.aimAngle) * speed,
-          radius: 5,
-        });
-        this.fireCooldown = 0.12;
+      if (rotInput !== 0) {
+        this.useMouseAim = false;
+        this.angle += rotInput * this.rotateSpeed * dt;
       }
 
-      // Update shots
-      for (let i = this.shots.length - 1; i >= 0; i -= 1) {
-        const s = this.shots[i];
-        s.x += s.vx * dt;
-        s.y += s.vy * dt;
-        if (s.x < -10 || s.x > LOGICAL_WIDTH + 10 || s.y < -10 || s.y > LOGICAL_HEIGHT + 10) {
-          this.shots.splice(i, 1);
+      // 3. Mouse rotation (activates whenever the cursor moves)
+      const mx = game.input.mouse.x;
+      const my = game.input.mouse.y;
+      if (mx !== this.lastMouseX || my !== this.lastMouseY) {
+        this.useMouseAim = true;
+        this.lastMouseX = mx;
+        this.lastMouseY = my;
+      }
+
+      if (this.useMouseAim) {
+        this.angle = game.input.getAimAngle(this.centerX, this.centerY);
+      }
+
+      // Optional: adjust dispersion spread with mouse wheel
+      if (game.input.mouse.wheelY !== 0) {
+        this.spreadAngle = Utils.clamp(
+          this.spreadAngle + Math.sign(game.input.mouse.wheelY) * 0.04,
+          0.2,
+          1.1
+        );
+      }
+    }
+
+    renderLight(ctx) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+
+      // Incoming white light beam from the upper loft aperture
+      const whiteGrad = ctx.createLinearGradient(
+        this.lightSource.x,
+        this.lightSource.y,
+        cx,
+        cy
+      );
+      whiteGrad.addColorStop(0, "rgba(255, 252, 240, 0.85)");
+      whiteGrad.addColorStop(1, "rgba(255, 252, 240, 0.95)");
+
+      ctx.strokeStyle = whiteGrad;
+      ctx.lineWidth = 8;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(this.lightSource.x, this.lightSource.y);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+
+      // Inner bright core of white beam
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(this.lightSource.x, this.lightSource.y);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+
+      // Source glow aperture
+      const srcGlow = ctx.createRadialGradient(
+        this.lightSource.x,
+        this.lightSource.y,
+        2,
+        this.lightSource.x,
+        this.lightSource.y,
+        22
+      );
+      srcGlow.addColorStop(0, "rgba(255, 255, 245, 0.95)");
+      srcGlow.addColorStop(1, "rgba(255, 234, 180, 0)");
+      ctx.fillStyle = srcGlow;
+      ctx.beginPath();
+      ctx.arc(this.lightSource.x, this.lightSource.y, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dispersed spectral fan (colored bands with absorption gaps)
+      const count = this.bands.length;
+      const halfSpread = this.spreadAngle / 2;
+      const bandWidth = (this.spreadAngle / count) * 0.92;
+
+      for (let i = 0; i < count; i += 1) {
+        const band = this.bands[i];
+        const t = count === 1 ? 0.5 : i / (count - 1);
+        const a = this.angle - halfSpread + t * this.spreadAngle;
+        const a1 = a - bandWidth / 2;
+        const a2 = a + bandWidth / 2;
+
+        // Soft glowing colored wedge
+        ctx.fillStyle = band.color;
+        ctx.globalAlpha = 0.42;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, this.rayLength, a1, a2);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp center ray
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = band.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * this.rayLength, cy + Math.sin(a) * this.rayLength);
+        ctx.stroke();
+
+        // Dark Fraunhofer-style absorption band notch
+        if (band.absorption !== null) {
+          const rStart = this.rayLength * band.absorption;
+          const rEnd = rStart + 14;
+          ctx.save();
+          ctx.globalCompositeOperation = "source-over";
+          ctx.globalAlpha = 0.72;
+          ctx.fillStyle = "#16110e";
+          ctx.beginPath();
+          ctx.arc(cx, cy, rEnd, a1, a2);
+          ctx.arc(cx, cy, rStart, a2, a1, true);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         }
       }
+
+      ctx.restore();
+    }
+
+    renderBody(ctx) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(this.angle);
+
+      // Soft shadow under shuttle
+      ctx.fillStyle = "rgba(18, 10, 5, 0.35)";
+      ctx.beginPath();
+      ctx.ellipse(2, 6, 32, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Wooden boat-shaped weaving shuttle body
+      ctx.fillStyle = "#7a4e2b";
+      ctx.strokeStyle = "#3a2211";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-34, 0);
+      ctx.quadraticCurveTo(-12, -18, 34, 0);
+      ctx.quadraticCurveTo(-12, 18, -34, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Brass tip caps
+      ctx.fillStyle = "#d9a959";
+      ctx.beginPath();
+      ctx.arc(-30, 0, 3.5, 0, Math.PI * 2);
+      ctx.arc(30, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Embedded crystal dispersion prism in the shuttle cavity
+      ctx.fillStyle = "rgba(210, 238, 255, 0.88)";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(-10, -10);
+      ctx.lineTo(-10, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Built-in Gameplay scene demonstrating the tapestry loft and Shuttle Weft Spectroscope.
+   */
+  class PlayScene extends Scene {
+    enter() {
+      this.elapsedTime = 0;
+      this.environment = new TapestryEnvironment(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      this.spectroscope = new ShuttleSpectroscope(LOGICAL_WIDTH / 2 - 28, 430);
+    }
+
+    update(dt, game) {
+      this.elapsedTime += dt;
+      this.environment.update(dt);
+      this.spectroscope.update(dt, game, this.environment);
     }
 
     render(renderer, game) {
       const ctx = renderer.ctx;
 
-      // Render tapestry weaving loft environment first
+      // 1. Render tapestry weaving loft environment
       this.environment.render(ctx);
 
-      const px = this.player.x + this.player.w / 2;
-      const py = this.player.y + this.player.h / 2;
+      // 2. Render incoming white light & dispersed absorption spectrum
+      this.spectroscope.renderLight(ctx);
 
-      // Draw aim line
-      ctx.save();
-      ctx.strokeStyle = "rgba(255, 240, 200, 0.35)";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(game.input.mouse.x, game.input.mouse.y);
-      ctx.stroke();
-      ctx.restore();
+      // 3. Render shuttle spectroscope housing
+      this.spectroscope.renderBody(ctx);
 
-      // Draw drag selection box when dragging
-      if (game.input.isDragging(0)) {
-        const d = game.input.drag;
-        const x = Math.min(d.startX, d.currentX);
-        const y = Math.min(d.startY, d.currentY);
-        const w = Math.abs(d.deltaX);
-        const h = Math.abs(d.deltaY);
-        ctx.fillStyle = "rgba(250, 204, 21, 0.12)";
-        ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = "rgba(250, 204, 21, 0.65)";
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x, y, w, h);
-      }
-
-      // Draw shots
-      ctx.fillStyle = "#facc15";
-      for (const s of this.shots) {
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Draw player
-      ctx.fillStyle = "#4f8cff";
-      ctx.fillRect(this.player.x, this.player.y, this.player.w, this.player.h);
-      ctx.strokeStyle = "#e6e9ef";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(this.player.x, this.player.y, this.player.w, this.player.h);
-
-      // Draw aiming reticle
-      ctx.strokeStyle = "#f5efe2";
+      // 4. Draw subtle aiming reticle
+      ctx.strokeStyle = "rgba(245, 239, 226, 0.7)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(game.input.mouse.x, game.input.mouse.y, 10, 0, Math.PI * 2);
+      ctx.arc(game.input.mouse.x, game.input.mouse.y, 9, 0, Math.PI * 2);
       ctx.stroke();
 
-      // HUD
+      // 5. HUD
+      const deg = Math.round(((this.spectroscope.angle * 180) / Math.PI + 360) % 360);
       renderer.drawText(`Time: ${Utils.formatTime(this.elapsedTime)}`, 54, 24, {
         align: "left",
         color: "#f5efe2",
         font: "600 18px system-ui, sans-serif",
+      });
+      renderer.drawText(`Angle: ${deg}°`, LOGICAL_WIDTH / 2, 24, {
+        align: "center",
+        color: "#facc15",
+        font: "600 17px system-ui, sans-serif",
       });
       renderer.drawText(`FPS: ${game.fps}`, LOGICAL_WIDTH - 54, 24, {
         align: "right",
@@ -1113,7 +1265,7 @@
         font: "600 18px system-ui, sans-serif",
       });
       renderer.drawText(
-        "Move: WASD / Arrows  |  Aim & Click / Space: Shoot  |  Drag: Select  |  P/Esc: Pause  |  R: Restart  |  M: Mute",
+        "Move: WASD / Arrows  |  Rotate: Mouse or Q / E  |  Spread: Wheel  |  P/Esc: Pause  |  R: Restart",
         LOGICAL_WIDTH / 2,
         LOGICAL_HEIGHT - 20,
         {
