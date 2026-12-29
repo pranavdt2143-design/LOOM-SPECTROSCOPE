@@ -970,6 +970,105 @@
   }
 
   /**
+   * Physical angled reflective bumper wall.
+   * Stores endpoints, unit normal, thickness, and hit-flash state for
+   * visual feedback during multi-bounce reflection chains.
+   */
+  class AngledBumperWall {
+    constructor(x1, y1, x2, y2, label = "bumper") {
+      this.x1 = x1;
+      this.y1 = y1;
+      this.x2 = x2;
+      this.y2 = y2;
+      this.label = label;
+      this.flash = 0; // 0..1 glow intensity when hit by a beam
+      this.lastColor = "#dcebf7";
+
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy) || 1;
+      this.nx = -dy / len;
+      this.ny = dx / len;
+    }
+
+    toSegment() {
+      return {
+        x1: this.x1,
+        y1: this.y1,
+        x2: this.x2,
+        y2: this.y2,
+        reflective: true,
+        label: this.label,
+        bumper: this,
+      };
+    }
+
+    notifyHit(color) {
+      this.flash = 1;
+      this.lastColor = color;
+    }
+
+    update(dt) {
+      this.flash = Math.max(0, this.flash - dt * 4.5);
+    }
+
+    render(ctx) {
+      ctx.save();
+      ctx.lineCap = "round";
+
+      // Drop shadow
+      ctx.strokeStyle = "rgba(18, 10, 5, 0.4)";
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(this.x1 + 2, this.y1 + 5);
+      ctx.lineTo(this.x2 + 2, this.y2 + 5);
+      ctx.stroke();
+
+      // Heavy brass bumper housing
+      ctx.strokeStyle = "#7d562c";
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.moveTo(this.x1, this.y1);
+      ctx.lineTo(this.x2, this.y2);
+      ctx.stroke();
+
+      // Inner mirror glass strip (brightens with hit color on reflection)
+      ctx.strokeStyle = this.flash > 0.05 ? this.lastColor : "#dcebf7";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(this.x1, this.y1);
+      ctx.lineTo(this.x2, this.y2);
+      ctx.stroke();
+
+      // Crisp specular highlight
+      ctx.strokeStyle = "#ffffff";
+      ctx.globalAlpha = 0.45 + this.flash * 0.55;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(this.x1, this.y1);
+      ctx.lineTo(this.x2, this.y2);
+      ctx.stroke();
+
+      // Brass end caps
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#d9a959";
+      ctx.strokeStyle = "#3a2211";
+      ctx.lineWidth = 1.5;
+      for (const [ex, ey] of [
+        [this.x1, this.y1],
+        [this.x2, this.y2],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(ex, ey, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Dynamic Light Beam Engine.
    * Casts continuous multi-colored beams with exact ray-segment clipping,
    * total length budgets, multi-bounce mirror reflections, and hit tracking
@@ -1004,6 +1103,10 @@
 
     addMirror(x1, y1, x2, y2, label = "mirror") {
       this.segments.push({ x1, y1, x2, y2, reflective: true, label });
+    }
+
+    addBumper(bumper) {
+      this.segments.push(bumper.toSegment());
     }
 
     clearFrame() {
@@ -1097,6 +1200,10 @@
 
         if (!hit.segment.reflective) {
           break;
+        }
+
+        if (hit.segment.bumper) {
+          hit.segment.bumper.notifyHit(color);
         }
 
         // Reflect direction vector: r = d - 2(d · n)n
@@ -1314,8 +1421,8 @@
           angle,
           color: band.color,
           width: 3,
-          maxLength: 1350,
-          maxBounces: 4,
+          maxLength: 2200,
+          maxBounces: 8,
           alpha: 0.85,
           id: band.name,
         });
@@ -1405,9 +1512,16 @@
       this.beamEngine = new LightBeamEngine();
       this.beamEngine.setEnvironmentColliders(this.environment.colliders);
 
-      // Decorative reflective brass mirrors in the weaving loft
-      this.beamEngine.addMirror(430, 260, 515, 225, "west-mirror");
-      this.beamEngine.addMirror(845, 315, 895, 455, "east-mirror");
+      // Angled reflective bumper walls arranged for multi-bounce chains
+      this.bumpers = [
+        new AngledBumperWall(420, 290, 520, 220, "bumper-nw"),
+        new AngledBumperWall(760, 220, 865, 295, "bumper-ne"),
+        new AngledBumperWall(390, 535, 505, 610, "bumper-sw"),
+        new AngledBumperWall(815, 585, 920, 485, "bumper-se"),
+      ];
+      for (const bumper of this.bumpers) {
+        this.beamEngine.addBumper(bumper);
+      }
 
       this.spectroscope = new ShuttleSpectroscope(LOGICAL_WIDTH / 2 - 28, 430);
     }
@@ -1415,6 +1529,9 @@
     update(dt, game) {
       this.elapsedTime += dt;
       this.environment.update(dt);
+      for (const bumper of this.bumpers) {
+        bumper.update(dt);
+      }
       this.spectroscope.update(dt, game, this.environment);
       this.spectroscope.updateBeams(this.beamEngine);
     }
@@ -1425,8 +1542,10 @@
       // 1. Render tapestry weaving loft environment
       this.environment.render(ctx);
 
-      // 2. Render reflective brass mirrors
-      this.beamEngine.renderMirrors(ctx);
+      // 2. Render angled reflective bumper walls
+      for (const bumper of this.bumpers) {
+        bumper.render(ctx);
+      }
 
       // 3. Render incoming white light & dynamic reflected colored beams
       this.spectroscope.renderLight(ctx, this.beamEngine);
