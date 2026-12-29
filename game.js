@@ -970,6 +970,220 @@
   }
 
   /**
+   * Dynamic Light Beam Engine.
+   * Casts continuous multi-colored beams with exact ray-segment clipping,
+   * total length budgets, multi-bounce mirror reflections, and hit tracking
+   * for real-time optical interactions.
+   */
+  class LightBeamEngine {
+    constructor() {
+      this.segments = [];
+      this.beams = [];
+      this.hits = [];
+    }
+
+    /**
+     * Converts environment collision rectangles into clippable line segments.
+     */
+    setEnvironmentColliders(colliders) {
+      this.segments = [];
+      for (const rect of colliders) {
+        this.addRectSegments(rect, { reflective: false, label: rect.label || "wall" });
+      }
+    }
+
+    addRectSegments(rect, meta = {}) {
+      const { x, y, w, h } = rect;
+      this.segments.push(
+        { x1: x, y1: y, x2: x + w, y2: y, ...meta },
+        { x1: x + w, y1: y, x2: x + w, y2: y + h, ...meta },
+        { x1: x + w, y1: y + h, x2: x, y2: y + h, ...meta },
+        { x1: x, y1: y + h, x2: x, y2: y, ...meta }
+      );
+    }
+
+    addMirror(x1, y1, x2, y2, label = "mirror") {
+      this.segments.push({ x1, y1, x2, y2, reflective: true, label });
+    }
+
+    clearFrame() {
+      this.beams = [];
+      this.hits = [];
+    }
+
+    /**
+     * Ray-segment intersection. Returns closest hit within maxLength or null.
+     */
+    castRay(ox, oy, dx, dy, maxLength) {
+      let closest = null;
+      const eps = 0.001;
+
+      for (const seg of this.segments) {
+        const sx = seg.x2 - seg.x1;
+        const sy = seg.y2 - seg.y1;
+        const denom = dx * sy - dy * sx;
+        if (Math.abs(denom) < 1e-6) continue;
+
+        const qpx = seg.x1 - ox;
+        const qpy = seg.y1 - oy;
+        const t = (qpx * sy - qpy * sx) / denom;
+        const u = (qpx * dy - qpy * dx) / denom;
+
+        if (t > eps && t <= maxLength && u >= 0 && u <= 1) {
+          if (!closest || t < closest.t) {
+            const len = Math.hypot(sx, sy) || 1;
+            let nx = -sy / len;
+            let ny = sx / len;
+            // Ensure normal faces against the incoming ray
+            if (dx * nx + dy * ny > 0) {
+              nx = -nx;
+              ny = -ny;
+            }
+            closest = {
+              x: ox + dx * t,
+              y: oy + dy * t,
+              t,
+              nx,
+              ny,
+              segment: seg,
+            };
+          }
+        }
+      }
+
+      return closest;
+    }
+
+    /**
+     * Traces a continuous beam with optional mirror reflections and length budget.
+     */
+    traceBeam({
+      originX,
+      originY,
+      angle,
+      color = "#ffffff",
+      width = 3,
+      maxLength = 1400,
+      maxBounces = 4,
+      alpha = 0.85,
+      id = null,
+    }) {
+      let ox = originX;
+      let oy = originY;
+      let dx = Math.cos(angle);
+      let dy = Math.sin(angle);
+      let remaining = maxLength;
+
+      const points = [{ x: ox, y: oy }];
+
+      for (let bounce = 0; bounce <= maxBounces && remaining > 1; bounce += 1) {
+        const hit = this.castRay(ox, oy, dx, dy, remaining);
+        if (!hit) {
+          points.push({ x: ox + dx * remaining, y: oy + dy * remaining });
+          break;
+        }
+
+        points.push({ x: hit.x, y: hit.y });
+        remaining -= hit.t;
+
+        this.hits.push({
+          id,
+          color,
+          x: hit.x,
+          y: hit.y,
+          bounce,
+          segment: hit.segment,
+        });
+
+        if (!hit.segment.reflective) {
+          break;
+        }
+
+        // Reflect direction vector: r = d - 2(d · n)n
+        const dot = dx * hit.nx + dy * hit.ny;
+        dx = dx - 2 * dot * hit.nx;
+        dy = dy - 2 * dot * hit.ny;
+        // Offset origin slightly along normal to avoid self-intersection
+        ox = hit.x + hit.nx * 0.5;
+        oy = hit.y + hit.ny * 0.5;
+      }
+
+      this.beams.push({ points, color, width, alpha });
+      return points;
+    }
+
+    render(ctx) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      for (const beam of this.beams) {
+        if (beam.points.length < 2) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(beam.points[0].x, beam.points[0].y);
+        for (let i = 1; i < beam.points.length; i += 1) {
+          ctx.lineTo(beam.points[i].x, beam.points[i].y);
+        }
+
+        // Outer soft colored glow
+        ctx.globalAlpha = beam.alpha * 0.32;
+        ctx.strokeStyle = beam.color;
+        ctx.lineWidth = beam.width * 3.2;
+        ctx.stroke();
+
+        // Crisp inner beam
+        ctx.globalAlpha = beam.alpha;
+        ctx.strokeStyle = beam.color;
+        ctx.lineWidth = beam.width;
+        ctx.stroke();
+
+        // Bright white core for high-intensity readability
+        ctx.globalAlpha = beam.alpha * 0.65;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = Math.max(1, beam.width * 0.35);
+        ctx.stroke();
+      }
+
+      // Draw subtle impact sparks at clipped/reflected hit points
+      for (const hit of this.hits) {
+        ctx.globalAlpha = hit.segment.reflective ? 0.85 : 0.45;
+        ctx.fillStyle = hit.color;
+        ctx.beginPath();
+        ctx.arc(hit.x, hit.y, hit.segment.reflective ? 4.5 : 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    renderMirrors(ctx) {
+      ctx.save();
+      ctx.lineCap = "round";
+      for (const seg of this.segments) {
+        if (!seg.reflective) continue;
+        // Brass backing
+        ctx.strokeStyle = "#8a6234";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+
+        // Reflective silver glass edge
+        ctx.strokeStyle = "#dcebf7";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  /**
    * Core Mechanic: Shuttle Weft Spectroscope.
    * Receives incoming white light and disperses it into multiple colored
    * spectral rays with dark Fraunhofer-style absorption bands.
@@ -1064,40 +1278,54 @@
       }
     }
 
-    renderLight(ctx) {
+    updateBeams(beamEngine) {
       const cx = this.centerX;
       const cy = this.centerY;
 
-      ctx.save();
-      ctx.globalCompositeOperation = "screen";
+      beamEngine.clearFrame();
 
       // Incoming white light beam from the upper loft aperture
-      const whiteGrad = ctx.createLinearGradient(
-        this.lightSource.x,
-        this.lightSource.y,
-        cx,
-        cy
-      );
-      whiteGrad.addColorStop(0, "rgba(255, 252, 240, 0.85)");
-      whiteGrad.addColorStop(1, "rgba(255, 252, 240, 0.95)");
+      const whiteAngle = Math.atan2(cy - this.lightSource.y, cx - this.lightSource.x);
+      const whiteDist = Utils.distance(this.lightSource.x, this.lightSource.y, cx, cy);
+      beamEngine.traceBeam({
+        originX: this.lightSource.x,
+        originY: this.lightSource.y,
+        angle: whiteAngle,
+        color: "#fff8e7",
+        width: 4,
+        maxLength: whiteDist,
+        maxBounces: 0,
+        alpha: 0.9,
+        id: "incoming-white",
+      });
 
-      ctx.strokeStyle = whiteGrad;
-      ctx.lineWidth = 8;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(this.lightSource.x, this.lightSource.y);
-      ctx.lineTo(cx, cy);
-      ctx.stroke();
+      // Dispersed spectral beams (clipped by walls/looms and reflected by mirrors)
+      const count = this.bands.length;
+      const halfSpread = this.spreadAngle / 2;
 
-      // Inner bright core of white beam
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(this.lightSource.x, this.lightSource.y);
-      ctx.lineTo(cx, cy);
-      ctx.stroke();
+      for (let i = 0; i < count; i += 1) {
+        const band = this.bands[i];
+        const t = count === 1 ? 0.5 : i / (count - 1);
+        const angle = this.angle - halfSpread + t * this.spreadAngle;
 
+        beamEngine.traceBeam({
+          originX: cx,
+          originY: cy,
+          angle,
+          color: band.color,
+          width: 3,
+          maxLength: 1350,
+          maxBounces: 4,
+          alpha: 0.85,
+          id: band.name,
+        });
+      }
+    }
+
+    renderLight(ctx, beamEngine) {
       // Source glow aperture
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
       const srcGlow = ctx.createRadialGradient(
         this.lightSource.x,
         this.lightSource.y,
@@ -1112,55 +1340,10 @@
       ctx.beginPath();
       ctx.arc(this.lightSource.x, this.lightSource.y, 22, 0, Math.PI * 2);
       ctx.fill();
-
-      // Dispersed spectral fan (colored bands with absorption gaps)
-      const count = this.bands.length;
-      const halfSpread = this.spreadAngle / 2;
-      const bandWidth = (this.spreadAngle / count) * 0.92;
-
-      for (let i = 0; i < count; i += 1) {
-        const band = this.bands[i];
-        const t = count === 1 ? 0.5 : i / (count - 1);
-        const a = this.angle - halfSpread + t * this.spreadAngle;
-        const a1 = a - bandWidth / 2;
-        const a2 = a + bandWidth / 2;
-
-        // Soft glowing colored wedge
-        ctx.fillStyle = band.color;
-        ctx.globalAlpha = 0.42;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, this.rayLength, a1, a2);
-        ctx.closePath();
-        ctx.fill();
-
-        // Crisp center ray
-        ctx.globalAlpha = 0.85;
-        ctx.strokeStyle = band.color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a) * this.rayLength, cy + Math.sin(a) * this.rayLength);
-        ctx.stroke();
-
-        // Dark Fraunhofer-style absorption band notch
-        if (band.absorption !== null) {
-          const rStart = this.rayLength * band.absorption;
-          const rEnd = rStart + 14;
-          ctx.save();
-          ctx.globalCompositeOperation = "source-over";
-          ctx.globalAlpha = 0.72;
-          ctx.fillStyle = "#16110e";
-          ctx.beginPath();
-          ctx.arc(cx, cy, rEnd, a1, a2);
-          ctx.arc(cx, cy, rStart, a2, a1, true);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-      }
-
       ctx.restore();
+
+      // Render all dynamic continuous beams, reflections, and impact sparks
+      beamEngine.render(ctx);
     }
 
     renderBody(ctx) {
@@ -1219,6 +1402,13 @@
     enter() {
       this.elapsedTime = 0;
       this.environment = new TapestryEnvironment(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      this.beamEngine = new LightBeamEngine();
+      this.beamEngine.setEnvironmentColliders(this.environment.colliders);
+
+      // Decorative reflective brass mirrors in the weaving loft
+      this.beamEngine.addMirror(430, 260, 515, 225, "west-mirror");
+      this.beamEngine.addMirror(845, 315, 895, 455, "east-mirror");
+
       this.spectroscope = new ShuttleSpectroscope(LOGICAL_WIDTH / 2 - 28, 430);
     }
 
@@ -1226,6 +1416,7 @@
       this.elapsedTime += dt;
       this.environment.update(dt);
       this.spectroscope.update(dt, game, this.environment);
+      this.spectroscope.updateBeams(this.beamEngine);
     }
 
     render(renderer, game) {
@@ -1234,13 +1425,16 @@
       // 1. Render tapestry weaving loft environment
       this.environment.render(ctx);
 
-      // 2. Render incoming white light & dispersed absorption spectrum
-      this.spectroscope.renderLight(ctx);
+      // 2. Render reflective brass mirrors
+      this.beamEngine.renderMirrors(ctx);
 
-      // 3. Render shuttle spectroscope housing
+      // 3. Render incoming white light & dynamic reflected colored beams
+      this.spectroscope.renderLight(ctx, this.beamEngine);
+
+      // 4. Render shuttle spectroscope housing
       this.spectroscope.renderBody(ctx);
 
-      // 4. Draw subtle aiming reticle
+      // 5. Draw subtle aiming reticle
       ctx.strokeStyle = "rgba(245, 239, 226, 0.7)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
