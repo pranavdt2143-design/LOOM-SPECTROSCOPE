@@ -1556,15 +1556,15 @@
    * spectral rays with dark Fraunhofer-style absorption bands.
    */
   class ShuttleSpectroscope {
-    constructor(x, y) {
+    constructor(x, y, bands = null) {
       this.x = x;
       this.y = y;
       this.w = 56;
       this.h = 34;
       this.speed = 320; // px/s
-      this.angle = 0; // radians (direction of dispersed spectrum)
+      this.angle = -0.35; // gently angled toward the bumper
       this.rotateSpeed = 2.4; // rad/s for keyboard rotation
-      this.spreadAngle = 0.56; // total angular width of dispersed fan (~32 deg)
+      this.spreadAngle = 0.28; // focused dispersion for 2-node mode
       this.rayLength = 520;
       this.useMouseAim = false;
       this.lastMouseX = 0;
@@ -1574,14 +1574,9 @@
       this.lightSource = { x: LOGICAL_WIDTH / 2, y: 152 };
 
       // Spectral bands with optional absorption notch positions (0..1 along band)
-      this.bands = [
+      this.bands = bands || [
         { name: "Red", color: "#ef4444", absorption: 0.42 },
-        { name: "Orange", color: "#f97316", absorption: 0.65 },
-        { name: "Yellow", color: "#facc15", absorption: 0.34 },
-        { name: "Green", color: "#22c55e", absorption: 0.58 },
-        { name: "Cyan", color: "#06b6d4", absorption: null },
         { name: "Blue", color: "#3b82f6", absorption: 0.48 },
-        { name: "Violet", color: "#8b5cf6", absorption: 0.72 },
       ];
     }
 
@@ -1834,62 +1829,60 @@
   }
 
   /**
-   * Built-in Gameplay scene demonstrating the tapestry loft and Shuttle Weft Spectroscope.
+   * Level 1: Open weaving loft tutorial.
+   * - Single spectroscope with two-node dispersion (Red & Blue)
+   * - One angled reflective bumper
+   * - One elemental lock requiring an indirect reflection
+   * - No floor obstacles
+   * - Tutorial hints + simple completion animation
    */
   class PlayScene extends Scene {
     enter() {
       this.elapsedTime = 0;
+      this.level = 1;
+      this.objective = "Bounce the Red beam off the angled bumper into the Red Lock.";
+      this.timeLimit = 180;
+      this.allUnlocked = false;
+      this.failed = false;
+      this.completionTime = null;
+      this.completionAnimTime = 0;
+
       this.environment = new TapestryEnvironment(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      // Level 1: keep only outer boundary walls (no floor obstacles)
+      this.environment.colliders = this.environment.colliders.filter((c) =>
+        c.label.endsWith("-wall")
+      );
+
       this.beamEngine = new LightBeamEngine();
       this.beamEngine.setEnvironmentColliders(this.environment.colliders);
 
-      // Angled reflective bumper walls arranged for multi-bounce chains
+      // One angled reflective bumper (upper right)
       this.bumpers = [
-        new AngledBumperWall(420, 290, 520, 220, "bumper-nw"),
-        new AngledBumperWall(760, 220, 865, 295, "bumper-ne"),
-        new AngledBumperWall(390, 535, 505, 610, "bumper-sw"),
-        new AngledBumperWall(815, 585, 920, 485, "bumper-se"),
+        new AngledBumperWall(820, 225, 920, 345, "level1-bumper"),
       ];
       for (const bumper of this.bumpers) {
         this.beamEngine.addBumper(bumper);
       }
 
-      // Elemental locks requiring specific absorption band colors & directions
+      // One elemental lock positioned for an indirect reflection from the bumper
       this.locks = [
         new ElementalLock({
-          x: 165,
-          y: 520,
+          x: 640,
+          y: 560,
           colorName: "Red",
           colorHex: "#ef4444",
-          acceptAngle: 0, // expects light from the right
+          acceptAngle: -Math.PI / 4, // faces up-right toward the angled bumper
+          tolerance: 1.05,
           label: "Red Lock",
-        }),
-        new ElementalLock({
-          x: 640,
-          y: 235,
-          colorName: "Green",
-          colorHex: "#22c55e",
-          acceptAngle: Math.PI / 2, // expects light from below
-          label: "Green Lock",
-        }),
-        new ElementalLock({
-          x: 1095,
-          y: 430,
-          colorName: "Blue",
-          colorHex: "#3b82f6",
-          acceptAngle: Math.PI, // expects light from the left
-          label: "Blue Lock",
         }),
       ];
       this.beamEngine.setLocks(this.locks);
-      this.level = 1;
-      this.objective = "Align Red, Green, and Blue beams into their matching locks.";
-      this.timeLimit = 120; // seconds (for failure state feedback)
-      this.allUnlocked = false;
-      this.failed = false;
-      this.completionTime = null;
 
-      this.spectroscope = new ShuttleSpectroscope(LOGICAL_WIDTH / 2 - 28, 430);
+      // Single spectroscope with 2-node dispersion
+      this.spectroscope = new ShuttleSpectroscope(340, 360, [
+        { name: "Red", color: "#ef4444", absorption: 0.45 },
+        { name: "Blue", color: "#3b82f6", absorption: 0.55 },
+      ]);
     }
 
     update(dt, game) {
@@ -1898,7 +1891,10 @@
         if (this.elapsedTime >= this.timeLimit) {
           this.failed = true;
         }
+      } else if (this.allUnlocked) {
+        this.completionAnimTime += dt;
       }
+
       this.environment.update(dt);
       for (const bumper of this.bumpers) {
         bumper.update(dt);
@@ -1918,36 +1914,97 @@
       }
     }
 
+    renderTutorialHints(ctx) {
+      if (this.allUnlocked) return;
+
+      ctx.save();
+      ctx.font = "600 14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const drawHintPill = (text, x, y) => {
+        const padX = 12;
+        const w = ctx.measureText(text).width + padX * 2;
+        const h = 26;
+        ctx.fillStyle = "rgba(31, 22, 16, 0.78)";
+        ctx.strokeStyle = "rgba(217, 169, 89, 0.5)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(x - w / 2, y - h / 2, w, h, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#f4d38c";
+        ctx.fillText(text, x, y + 0.5);
+      };
+
+      drawHintPill("1. Aim beam at the bumper", 870, 200);
+      drawHintPill("2. Reflect Red into the Lock", 640, 622);
+
+      // Subtle dashed guide arrow from bumper toward lock
+      ctx.strokeStyle = "rgba(244, 211, 140, 0.28)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.moveTo(845, 300);
+      ctx.lineTo(665, 525);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    renderCompletionAnimation(ctx) {
+      if (!this.allUnlocked) return;
+
+      const t = this.completionAnimTime;
+      const lock = this.locks[0];
+      const pulseRadius = 32 + ((t * 110) % 160);
+      const alpha = Math.max(0, 1 - pulseRadius / 192);
+
+      ctx.save();
+      // Expanding golden wave ring centered on the unlocked lock
+      ctx.strokeStyle = `rgba(250, 204, 21, ${alpha * 0.85})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(lock.x, lock.y, pulseRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     render(renderer, game) {
       const ctx = renderer.ctx;
 
       // 1. Render tapestry weaving loft environment
       this.environment.render(ctx);
 
-      // 2. Render angled reflective bumper walls
+      // 2. Render tutorial hints (under beams so beams stay crisp)
+      this.renderTutorialHints(ctx);
+
+      // 3. Render angled reflective bumper wall
       for (const bumper of this.bumpers) {
         bumper.render(ctx);
       }
 
-      // 3. Render incoming white light & dynamic reflected colored beams
+      // 4. Render incoming white light & dynamic reflected colored beams
       this.spectroscope.renderLight(ctx, this.beamEngine);
 
-      // 4. Render elemental locks
+      // 5. Render elemental lock & completion ring
       for (const lock of this.locks) {
         lock.render(ctx);
       }
+      this.renderCompletionAnimation(ctx);
 
-      // 5. Render shuttle spectroscope housing
+      // 6. Render shuttle spectroscope housing
       this.spectroscope.renderBody(ctx);
 
-      // 6. Draw subtle aiming reticle
+      // 7. Draw subtle aiming reticle
       ctx.strokeStyle = "rgba(245, 239, 226, 0.7)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(game.input.mouse.x, game.input.mouse.y, 9, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 7. Pause canvas dim overlay (HUD overlay shows exact badges/modals)
+      // 8. Pause canvas dim overlay
       if (game.state === GameState.PAUSED) {
         renderer.drawOverlay();
         renderer.drawText("PAUSED", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 12, {
