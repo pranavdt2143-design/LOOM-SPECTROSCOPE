@@ -152,20 +152,82 @@
   }
 
   /**
-   * Manages keyboard input with held and single-frame edge detection.
+   * Manages complete keyboard & mouse input, coordinate mapping, aiming,
+   * clicking, dragging, and input buffering.
    */
   class InputManager {
-    constructor() {
+    constructor(canvas, logicalWidth, logicalHeight) {
+      this.canvas = canvas;
+      this.logicalWidth = logicalWidth;
+      this.logicalHeight = logicalHeight;
+
+      // Keyboard state
       this.keys = new Set();
-      this.justPressed = new Set();
-      this.pointer = { x: 0, y: 0, down: false };
+      this.keysPressed = new Set();
+      this.keysReleased = new Set();
+
+      // Mouse state (in logical canvas coordinates)
+      this.mouse = {
+        x: logicalWidth / 2,
+        y: logicalHeight / 2,
+        prevX: logicalWidth / 2,
+        prevY: logicalHeight / 2,
+        dx: 0,
+        dy: 0,
+        buttons: new Set(),
+        buttonsPressed: new Set(),
+        buttonsReleased: new Set(),
+        inside: false,
+        wheelY: 0,
+      };
+
+      // Dragging state
+      this.drag = {
+        active: false,
+        button: -1,
+        startX: 0,
+        startY: 0,
+        currentX: 0,
+        currentY: 0,
+        deltaX: 0,
+        deltaY: 0,
+        threshold: 4, // px before a press is considered a drag
+        _pending: false,
+      };
+
+      // Input buffering: actionName -> remaining seconds
+      this.buffers = new Map();
+      this.defaultBufferTime = 0.15; // 150ms buffer window
     }
 
     init() {
       window.addEventListener("keydown", this.onKeyDown);
       window.addEventListener("keyup", this.onKeyUp);
       window.addEventListener("blur", this.clearAll);
+
+      this.canvas.addEventListener("mousemove", this.onMouseMove);
+      this.canvas.addEventListener("mousedown", this.onMouseDown);
+      window.addEventListener("mouseup", this.onMouseUp);
+      this.canvas.addEventListener("mouseenter", this.onMouseEnter);
+      this.canvas.addEventListener("mouseleave", this.onMouseLeave);
+      this.canvas.addEventListener("wheel", this.onWheel, { passive: false });
+      this.canvas.addEventListener("contextmenu", this.onContextMenu);
     }
+
+    toLogicalCoords(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) {
+        return { x: this.mouse.x, y: this.mouse.y };
+      }
+      const x = ((clientX - rect.left) / rect.width) * this.logicalWidth;
+      const y = ((clientY - rect.top) / rect.height) * this.logicalHeight;
+      return {
+        x: Utils.clamp(x, 0, this.logicalWidth),
+        y: Utils.clamp(y, 0, this.logicalHeight),
+      };
+    }
+
+    // --- Keyboard handlers ---
 
     onKeyDown = (event) => {
       const code = event.code;
@@ -173,37 +235,202 @@
         event.preventDefault();
       }
       if (!this.keys.has(code)) {
-        this.justPressed.add(code);
+        this.keysPressed.add(code);
+        // Automatically buffer key presses by their code
+        this.bufferAction(code, this.defaultBufferTime);
       }
       this.keys.add(code);
     };
 
     onKeyUp = (event) => {
-      this.keys.delete(event.code);
+      const code = event.code;
+      this.keys.delete(code);
+      this.keysReleased.add(code);
+    };
+
+    // --- Mouse handlers ---
+
+    onMouseMove = (event) => {
+      const pos = this.toLogicalCoords(event.clientX, event.clientY);
+      this.mouse.x = pos.x;
+      this.mouse.y = pos.y;
+
+      if (this.drag._pending && !this.drag.active) {
+        const dist = Utils.distance(this.drag.startX, this.drag.startY, pos.x, pos.y);
+        if (dist >= this.drag.threshold) {
+          this.drag.active = true;
+        }
+      }
+
+      if (this.drag.active) {
+        this.drag.currentX = pos.x;
+        this.drag.currentY = pos.y;
+        this.drag.deltaX = pos.x - this.drag.startX;
+        this.drag.deltaY = pos.y - this.drag.startY;
+      }
+    };
+
+    onMouseDown = (event) => {
+      const pos = this.toLogicalCoords(event.clientX, event.clientY);
+      this.mouse.x = pos.x;
+      this.mouse.y = pos.y;
+
+      const btn = event.button;
+      if (!this.mouse.buttons.has(btn)) {
+        this.mouse.buttonsPressed.add(btn);
+        this.bufferAction(`Mouse${btn}`, this.defaultBufferTime);
+      }
+      this.mouse.buttons.add(btn);
+
+      // Start potential drag tracking (left button by default)
+      if (!this.drag.active && !this.drag._pending) {
+        this.drag._pending = true;
+        this.drag.button = btn;
+        this.drag.startX = pos.x;
+        this.drag.startY = pos.y;
+        this.drag.currentX = pos.x;
+        this.drag.currentY = pos.y;
+        this.drag.deltaX = 0;
+        this.drag.deltaY = 0;
+      }
+    };
+
+    onMouseUp = (event) => {
+      const btn = event.button;
+      this.mouse.buttons.delete(btn);
+      this.mouse.buttonsReleased.add(btn);
+
+      if (btn === this.drag.button) {
+        this.drag.active = false;
+        this.drag._pending = false;
+        this.drag.button = -1;
+      }
+    };
+
+    onMouseEnter = () => {
+      this.mouse.inside = true;
+    };
+
+    onMouseLeave = () => {
+      this.mouse.inside = false;
+    };
+
+    onWheel = (event) => {
+      event.preventDefault();
+      this.mouse.wheelY += event.deltaY;
+    };
+
+    onContextMenu = (event) => {
+      event.preventDefault();
     };
 
     clearAll = () => {
       this.keys.clear();
-      this.justPressed.clear();
+      this.keysPressed.clear();
+      this.keysReleased.clear();
+      this.mouse.buttons.clear();
+      this.mouse.buttonsPressed.clear();
+      this.mouse.buttonsReleased.clear();
+      this.drag.active = false;
+      this.drag._pending = false;
+      this.drag.button = -1;
+      this.buffers.clear();
     };
+
+    // --- Keyboard queries ---
 
     isDown(code) {
       return this.keys.has(code);
     }
 
     wasPressed(code) {
-      return this.justPressed.has(code);
+      return this.keysPressed.has(code);
     }
 
-    update() {
-      // Clear single-frame edge triggers at the end of each update
-      this.justPressed.clear();
+    wasReleased(code) {
+      return this.keysReleased.has(code);
+    }
+
+    // --- Mouse queries ---
+
+    isMouseDown(button = 0) {
+      return this.mouse.buttons.has(button);
+    }
+
+    wasMousePressed(button = 0) {
+      return this.mouse.buttonsPressed.has(button);
+    }
+
+    wasMouseReleased(button = 0) {
+      return this.mouse.buttonsReleased.has(button);
+    }
+
+    getAimAngle(fromX, fromY) {
+      return Math.atan2(this.mouse.y - fromY, this.mouse.x - fromX);
+    }
+
+    isDragging(button = null) {
+      if (!this.drag.active) return false;
+      return button === null || this.drag.button === button;
+    }
+
+    // --- Input buffering ---
+
+    bufferAction(action, duration = this.defaultBufferTime) {
+      this.buffers.set(action, Math.max(this.buffers.get(action) || 0, duration));
+    }
+
+    hasBuffered(action) {
+      return (this.buffers.get(action) || 0) > 0;
+    }
+
+    consumeBuffer(action) {
+      if (this.hasBuffered(action)) {
+        this.buffers.delete(action);
+        return true;
+      }
+      return false;
+    }
+
+    // --- Per-frame update ---
+
+    update(dt = 0) {
+      // Track frame-to-frame mouse delta
+      this.mouse.dx = this.mouse.x - this.mouse.prevX;
+      this.mouse.dy = this.mouse.y - this.mouse.prevY;
+      this.mouse.prevX = this.mouse.x;
+      this.mouse.prevY = this.mouse.y;
+
+      // Clear single-frame edge triggers
+      this.keysPressed.clear();
+      this.keysReleased.clear();
+      this.mouse.buttonsPressed.clear();
+      this.mouse.buttonsReleased.clear();
+      this.mouse.wheelY = 0;
+
+      // Tick down input buffer timers
+      for (const [action, remaining] of this.buffers.entries()) {
+        const next = remaining - dt;
+        if (next <= 0) {
+          this.buffers.delete(action);
+        } else {
+          this.buffers.set(action, next);
+        }
+      }
     }
 
     destroy() {
       window.removeEventListener("keydown", this.onKeyDown);
       window.removeEventListener("keyup", this.onKeyUp);
       window.removeEventListener("blur", this.clearAll);
+
+      this.canvas.removeEventListener("mousemove", this.onMouseMove);
+      this.canvas.removeEventListener("mousedown", this.onMouseDown);
+      window.removeEventListener("mouseup", this.onMouseUp);
+      this.canvas.removeEventListener("mouseenter", this.onMouseEnter);
+      this.canvas.removeEventListener("mouseleave", this.onMouseLeave);
+      this.canvas.removeEventListener("wheel", this.onWheel);
+      this.canvas.removeEventListener("contextmenu", this.onContextMenu);
     }
   }
 
@@ -361,11 +588,15 @@
         w: 48,
         h: 48,
         speed: 360, // pixels per second (FPS-independent)
+        aimAngle: 0,
       };
+      this.shots = [];
+      this.fireCooldown = 0;
     }
 
     update(dt, game) {
       this.elapsedTime += dt;
+      this.fireCooldown = Math.max(0, this.fireCooldown - dt);
 
       let moveX = 0;
       let moveY = 0;
@@ -388,14 +619,86 @@
       // Clamp player inside logical canvas bounds
       this.player.x = Utils.clamp(this.player.x, 0, LOGICAL_WIDTH - this.player.w);
       this.player.y = Utils.clamp(this.player.y, 0, LOGICAL_HEIGHT - this.player.h);
+
+      // Mouse aiming from player center
+      const px = this.player.x + this.player.w / 2;
+      const py = this.player.y + this.player.h / 2;
+      this.player.aimAngle = game.input.getAimAngle(px, py);
+
+      // Buffered shoot on Left Click or Space
+      const wantsShoot =
+        game.input.consumeBuffer("Mouse0") || game.input.consumeBuffer("Space");
+      if (wantsShoot && this.fireCooldown <= 0) {
+        const speed = 720;
+        this.shots.push({
+          x: px,
+          y: py,
+          vx: Math.cos(this.player.aimAngle) * speed,
+          vy: Math.sin(this.player.aimAngle) * speed,
+          radius: 5,
+        });
+        this.fireCooldown = 0.12;
+      }
+
+      // Update shots
+      for (let i = this.shots.length - 1; i >= 0; i -= 1) {
+        const s = this.shots[i];
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        if (s.x < -10 || s.x > LOGICAL_WIDTH + 10 || s.y < -10 || s.y > LOGICAL_HEIGHT + 10) {
+          this.shots.splice(i, 1);
+        }
+      }
     }
 
     render(renderer, game) {
       const ctx = renderer.ctx;
+      const px = this.player.x + this.player.w / 2;
+      const py = this.player.y + this.player.h / 2;
+
+      // Draw aim line
+      ctx.save();
+      ctx.strokeStyle = "rgba(79, 140, 255, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(game.input.mouse.x, game.input.mouse.y);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw drag selection box when dragging
+      if (game.input.isDragging(0)) {
+        const d = game.input.drag;
+        const x = Math.min(d.startX, d.currentX);
+        const y = Math.min(d.startY, d.currentY);
+        const w = Math.abs(d.deltaX);
+        const h = Math.abs(d.deltaY);
+        ctx.fillStyle = "rgba(79, 140, 255, 0.12)";
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = "rgba(79, 140, 255, 0.65)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, w, h);
+      }
+
+      // Draw shots
+      ctx.fillStyle = "#facc15";
+      for (const s of this.shots) {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Draw player
       ctx.fillStyle = "#4f8cff";
       ctx.fillRect(this.player.x, this.player.y, this.player.w, this.player.h);
+
+      // Draw aiming reticle
+      ctx.strokeStyle = "#e6e9ef";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(game.input.mouse.x, game.input.mouse.y, 10, 0, Math.PI * 2);
+      ctx.stroke();
 
       // HUD
       renderer.drawText(`Time: ${Utils.formatTime(this.elapsedTime)}`, 24, 28, {
@@ -408,7 +711,7 @@
         font: "600 18px system-ui, sans-serif",
       });
       renderer.drawText(
-        "Move: WASD / Arrows  |  Pause: P / Esc  |  Restart: R",
+        "Move: WASD / Arrows  |  Aim & Click / Space: Shoot  |  Drag: Select  |  P/Esc: Pause  |  R: Restart  |  M: Mute",
         LOGICAL_WIDTH / 2,
         LOGICAL_HEIGHT - 24,
         {
@@ -442,7 +745,7 @@
   class Game {
     constructor(canvas) {
       this.renderer = new RenderManager(canvas, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-      this.input = new InputManager();
+      this.input = new InputManager(canvas, LOGICAL_WIDTH, LOGICAL_HEIGHT);
       this.audio = new AudioManager();
       this.assets = new AssetManager();
       this.scenes = new SceneManager();
@@ -545,6 +848,9 @@
       if (this.input.wasPressed("KeyR")) {
         this.restart();
       }
+      if (this.input.wasPressed("KeyM")) {
+        this.audio.muted = !this.audio.muted;
+      }
     }
 
     loop = (timestamp) => {
@@ -576,7 +882,7 @@
         this.scenes.update(dt, this);
       }
 
-      this.input.update();
+      this.input.update(dt);
     }
 
     render() {
