@@ -1763,6 +1763,77 @@
   }
 
   /**
+   * Synchronizes the published HTML HUD overlay with the live game state.
+   */
+  class HUDManager {
+    constructor(game) {
+      this.game = game;
+      this.root = document.getElementById("hud");
+      this.levelEl = document.getElementById("hud-level");
+      this.objectiveEl = document.getElementById("hud-objective");
+      this.locksEl = document.getElementById("hud-locks");
+      this.progressFill = document.getElementById("hud-progress-fill");
+      this.timerEl = document.getElementById("hud-timer");
+      this.pauseIndicator = document.getElementById("hud-pause-indicator");
+      this.restartBtn = document.getElementById("hud-restart-btn");
+      this.successModal = document.getElementById("hud-success-modal");
+      this.successText = document.getElementById("hud-success-text");
+      this.successRestartBtn = document.getElementById("hud-success-restart-btn");
+      this.failureModal = document.getElementById("hud-failure-modal");
+      this.failureText = document.getElementById("hud-failure-text");
+      this.failureRestartBtn = document.getElementById("hud-failure-restart-btn");
+    }
+
+    init() {
+      const handleRestart = () => this.game.restart();
+      this.restartBtn?.addEventListener("click", handleRestart);
+      this.successRestartBtn?.addEventListener("click", handleRestart);
+      this.failureRestartBtn?.addEventListener("click", handleRestart);
+    }
+
+    setVisible(visible) {
+      this.root?.classList.toggle("hidden", !visible);
+    }
+
+    update({
+      visible = true,
+      level = 1,
+      objective = "",
+      unlockedCount = 0,
+      totalLocks = 0,
+      elapsedTime = 0,
+      paused = false,
+      success = false,
+      failure = false,
+      successMessage = "",
+      failureMessage = "",
+    }) {
+      this.setVisible(visible);
+      if (!visible) return;
+
+      if (this.levelEl) this.levelEl.textContent = `Level ${level}`;
+      if (this.objectiveEl) this.objectiveEl.textContent = objective;
+      if (this.locksEl) this.locksEl.textContent = `${unlockedCount} / ${totalLocks} Locks`;
+      if (this.progressFill) {
+        const pct = totalLocks > 0 ? (unlockedCount / totalLocks) * 100 : 0;
+        this.progressFill.style.width = `${pct}%`;
+      }
+      if (this.timerEl) this.timerEl.textContent = Utils.formatTime(elapsedTime);
+      this.pauseIndicator?.classList.toggle("hidden", !paused);
+
+      this.successModal?.classList.toggle("hidden", !success);
+      if (success && this.successText && successMessage) {
+        this.successText.textContent = successMessage;
+      }
+
+      this.failureModal?.classList.toggle("hidden", !failure);
+      if (failure && this.failureText && failureMessage) {
+        this.failureText.textContent = failureMessage;
+      }
+    }
+  }
+
+  /**
    * Built-in Gameplay scene demonstrating the tapestry loft and Shuttle Weft Spectroscope.
    */
   class PlayScene extends Scene {
@@ -1811,15 +1882,22 @@
         }),
       ];
       this.beamEngine.setLocks(this.locks);
+      this.level = 1;
+      this.objective = "Align Red, Green, and Blue beams into their matching locks.";
+      this.timeLimit = 120; // seconds (for failure state feedback)
       this.allUnlocked = false;
+      this.failed = false;
       this.completionTime = null;
 
       this.spectroscope = new ShuttleSpectroscope(LOGICAL_WIDTH / 2 - 28, 430);
     }
 
     update(dt, game) {
-      if (!this.allUnlocked) {
+      if (!this.allUnlocked && !this.failed) {
         this.elapsedTime += dt;
+        if (this.elapsedTime >= this.timeLimit) {
+          this.failed = true;
+        }
       }
       this.environment.update(dt);
       for (const bumper of this.bumpers) {
@@ -1834,7 +1912,7 @@
         if (lock.unlocked) unlockedCount += 1;
       }
 
-      if (!this.allUnlocked && unlockedCount === this.locks.length) {
+      if (!this.allUnlocked && !this.failed && unlockedCount === this.locks.length) {
         this.allUnlocked = true;
         this.completionTime = this.elapsedTime;
       }
@@ -1869,65 +1947,14 @@
       ctx.arc(game.input.mouse.x, game.input.mouse.y, 9, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 7. HUD
-      const unlockedCount = this.locks.filter((l) => l.unlocked).length;
-      const deg = Math.round(((this.spectroscope.angle * 180) / Math.PI + 360) % 360);
-      renderer.drawText(`Time: ${Utils.formatTime(this.elapsedTime)}`, 54, 24, {
-        align: "left",
-        color: "#f5efe2",
-        font: "600 18px system-ui, sans-serif",
-      });
-      renderer.drawText(
-        `Locks: ${unlockedCount}/${this.locks.length}  |  Angle: ${deg}°`,
-        LOGICAL_WIDTH / 2,
-        24,
-        {
-          align: "center",
-          color: this.allUnlocked ? "#22c55e" : "#facc15",
-          font: "600 17px system-ui, sans-serif",
-        }
-      );
-      renderer.drawText(`FPS: ${game.fps}`, LOGICAL_WIDTH - 54, 24, {
-        align: "right",
-        color: "#dfd4c0",
-        font: "600 18px system-ui, sans-serif",
-      });
-      renderer.drawText(
-        "Move: WASD / Arrows  |  Rotate: Mouse or Q / E  |  Spread: Wheel  |  P/Esc: Pause  |  R: Restart",
-        LOGICAL_WIDTH / 2,
-        LOGICAL_HEIGHT - 20,
-        {
-          color: "#d8c7af",
-          font: "500 14px system-ui, sans-serif",
-        }
-      );
-
-      // Completion banner
-      if (this.allUnlocked) {
-        renderer.drawOverlay("rgba(11, 13, 18, 0.55)");
-        renderer.drawText("ALL LOCKS UNLOCKED!", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 24, {
-          color: "#4ade80",
-          font: "700 44px system-ui, sans-serif",
-        });
-        renderer.drawText(
-          `Completed in ${Utils.formatTime(this.completionTime)}  —  Press R to Play Again`,
-          LOGICAL_WIDTH / 2,
-          LOGICAL_HEIGHT / 2 + 28,
-          {
-            color: "#f5efe2",
-            font: "500 22px system-ui, sans-serif",
-          }
-        );
-      }
-
-      // Pause overlay
+      // 7. Pause canvas dim overlay (HUD overlay shows exact badges/modals)
       if (game.state === GameState.PAUSED) {
         renderer.drawOverlay();
-        renderer.drawText("PAUSED", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 20, {
+        renderer.drawText("PAUSED", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 12, {
           font: "700 42px system-ui, sans-serif",
         });
         renderer.drawText(
-          "Press P / Esc to Resume  |  R to Restart",
+          "Press P / Esc to Resume",
           LOGICAL_WIDTH / 2,
           LOGICAL_HEIGHT / 2 + 28,
           {
@@ -1949,6 +1976,7 @@
       this.audio = new AudioManager();
       this.assets = new AssetManager();
       this.scenes = new SceneManager();
+      this.hud = new HUDManager(this);
 
       this.state = GameState.MENU;
       this.rafId = null;
@@ -1967,6 +1995,7 @@
       this.renderer.init();
       this.input.init();
       this.audio.init();
+      this.hud.init();
 
       // Register default scenes
       this.scenes.register(GameState.MENU, new MenuScene());
@@ -2087,6 +2116,29 @@
 
     render() {
       this.renderer.render(this);
+
+      const scene = this.scenes.currentScene;
+      if (this.state === GameState.PLAYING || this.state === GameState.PAUSED) {
+        const unlockedCount = scene?.locks ? scene.locks.filter((l) => l.unlocked).length : 0;
+        const totalLocks = scene?.locks ? scene.locks.length : 0;
+        this.hud.update({
+          visible: true,
+          level: scene?.level ?? 1,
+          objective: scene?.objective ?? "",
+          unlockedCount,
+          totalLocks,
+          elapsedTime: scene?.elapsedTime ?? 0,
+          paused: this.state === GameState.PAUSED,
+          success: Boolean(scene?.allUnlocked),
+          failure: Boolean(scene?.failed),
+          successMessage: scene?.allUnlocked
+            ? `Completed in ${Utils.formatTime(scene.completionTime)}!`
+            : "",
+          failureMessage: "Time ran out before all elemental locks were unlocked.",
+        });
+      } else {
+        this.hud.setVisible(false);
+      }
     }
 
     destroy() {

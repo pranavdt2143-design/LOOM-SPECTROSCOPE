@@ -17,6 +17,7 @@ body {
 }
 
 #game-container {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -31,4 +32,239 @@ body {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   */
+}
+
+/* --- Published HUD Overlay --- */
+
+.hidden {
+  display: none !important;
+}
+
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 18px;
+  z-index: 10;
+}
+
+.hud-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hud-card {
+  background: rgba(31, 22, 16, 0.82);
+  border: 1px solid rgba(217, 169, 89, 0.45);
+  border-radius: 10px;
+  padding: 8px 14px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.hud-level-group {
+  max-width: 340px;
+}
+
+.hud-level {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f4d38c;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hud-objective {
+  font-size: 12px;
+  color: #e6dccb;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.hud-progress-group {
+  min-width: 210px;
+}
+
+.hud-progress-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.hud-label {
+  color: #c8b89f;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.hud-locks {
+  color: #f5efe2;
+  font-weight: 700;
+}
+
+.hud-progress-track {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.hud-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ef4444, #facc15, #22c55e, #3b82f6);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hud-timer {
+  background: rgba(31, 22, 16, 0.82);
+  border: 1px solid rgba(217, 169, 89, 0.45);
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #f5efe2;
+}
+
+.hud-badge {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hud-pause-indicator {
+  background: rgba(234, 179, 8, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fde047;
+}
+
+.hud-btn {
+  appearance: none;
+  border: 1px solid rgba(217, 169, 89, 0.55);
+  background: rgba(58, 40, 26, 0.92);
+  color: #f5efe2;
+  padding: 7px 13px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.hud-btn:hover {
+  background: rgba(88, 61, 39, 0.96);
+}
+
+.hud-btn:active {
+  transform: translateY(1px);
+}
+
+.hud-btn-primary {
+  background: #c8923e;
+  border-color: #f0ca7d;
+  color: #1f1610;
+  font-weight: 700;
+  padding: 9px 18px;
+}
+
+.hud-btn-primary:hover {
+  background: #dba54d;
+}
+
+/* Controls Help Bar */
+.hud-controls {
+  align-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px 16px;
+  background: rgba(31, 22, 16, 0.8);
+  border: 1px solid rgba(217, 169, 89, 0.35);
+  border-radius: 999px;
+  padding: 7px 18px;
+  font-size: 12px;
+  color: #dfd4c0;
+  backdrop-filter: blur(6px);
+}
+
+.hud-controls kbd {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: #f5efe2;
+}
+
+/* Success / Failure Modals */
+.hud-modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 13, 18, 0.58);
+  pointer-events: auto;
+}
+
+.hud-modal-card {
+  background: rgba(34, 24, 17, 0.96);
+  border: 2px solid #d9a959;
+  border-radius: 14px;
+  padding: 26px 34px;
+  text-align: center;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  min-width: 320px;
+}
+
+.hud-modal-card.hud-success {
+  border-color: #4ade80;
+}
+
+.hud-modal-card.hud-failure {
+  border-color: #f87171;
+}
+
+.hud-modal-title {
+  font-size: 28px;
+  font-weight: 800;
+  color: #f5efe2;
+  margin-bottom: 8px;
+}
+
+.hud-success .hud-modal-title {
+  color: #4ade80;
+}
+
+.hud-failure .hud-modal-title {
+  color: #f87171;
+}
+
+.hud-modal-text {
+  font-size: 15px;
+  color: #dfd4c0;
+  margin-bottom: 18px;
 }

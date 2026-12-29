@@ -9,6 +9,61 @@
 <body>
   <div id="game-container">
     <canvas id="game-canvas" aria-label="Game Canvas"></canvas>
+
+    <!-- Published HUD Overlay -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <!-- Top Bar -->
+      <header class="hud-top">
+        <div class="hud-card hud-level-group">
+          <div class="hud-level" id="hud-level">Level 1</div>
+          <div class="hud-objective" id="hud-objective">Unlock all elemental locks using the spectroscope</div>
+        </div>
+
+        <div class="hud-card hud-progress-group">
+          <div class="hud-progress-row">
+            <span class="hud-label">Progress</span>
+            <span class="hud-locks" id="hud-locks">0 / 3 Locks</span>
+          </div>
+          <div class="hud-progress-track">
+            <div class="hud-progress-fill" id="hud-progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="hud-actions">
+          <div class="hud-timer" id="hud-timer">00:00</div>
+          <span class="hud-badge hud-pause-indicator hidden" id="hud-pause-indicator">PAUSED</span>
+          <button type="button" class="hud-btn" id="hud-restart-btn" title="Restart (R)">↻ Restart</button>
+        </div>
+      </header>
+
+      <!-- Bottom Controls Help -->
+      <footer class="hud-controls" id="hud-controls">
+        <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
+        <span><kbd>Mouse</kbd> / <kbd>Q</kbd><kbd>E</kbd> Rotate</span>
+        <span><kbd>Wheel</kbd> Spread</span>
+        <span><kbd>P</kbd> / <kbd>Esc</kbd> Pause</span>
+        <span><kbd>R</kbd> Restart</span>
+        <span><kbd>M</kbd> Mute</span>
+      </footer>
+
+      <!-- Success Message Overlay -->
+      <div class="hud-modal hidden" id="hud-success-modal" role="dialog" aria-label="Puzzle Complete">
+        <div class="hud-modal-card hud-success">
+          <div class="hud-modal-title">Puzzle Complete!</div>
+          <div class="hud-modal-text" id="hud-success-text">All elemental locks unlocked!</div>
+          <button type="button" class="hud-btn hud-btn-primary" id="hud-success-restart-btn">Play Again (R)</button>
+        </div>
+      </div>
+
+      <!-- Failure Message Overlay -->
+      <div class="hud-modal hidden" id="hud-failure-modal" role="dialog" aria-label="Puzzle Failed">
+        <div class="hud-modal-card hud-failure">
+          <div class="hud-modal-title">Time Expired</div>
+          <div class="hud-modal-text" id="hud-failure-text">The loom's light faded before all locks opened.</div>
+          <button type="button" class="hud-btn hud-btn-primary" id="hud-failure-restart-btn">Try Again (R)</button>
+        </div>
+      </div>
+    </div>
   </div>
   <script src="game.js"></script>
 </body>
