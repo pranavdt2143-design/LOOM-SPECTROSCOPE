@@ -970,6 +970,228 @@
   }
 
   /**
+   * Elemental lock requiring a specific spectral absorption band color
+   * entering within its receptor direction cone.
+   */
+  class ElementalLock {
+    constructor({ x, y, radius = 26, colorName, colorHex, acceptAngle, tolerance = 1.1, label = "" }) {
+      this.x = x;
+      this.y = y;
+      this.radius = radius;
+      this.colorName = colorName;
+      this.colorHex = colorHex;
+      // Unit vector pointing OUT from the lock's receptor face
+      this.acceptAngle = acceptAngle;
+      this.nx = Math.cos(acceptAngle);
+      this.ny = Math.sin(acceptAngle);
+      this.tolerance = tolerance; // half-angle cone in radians
+      this.label = label || colorName;
+
+      this.charge = 0; // 0..1 activation progress
+      this.chargeRate = 1.35; // seconds ~0.74s to unlock
+      this.decayRate = 0.65;
+      this.receivingCorrectBeam = false;
+      this.receivingWrongBeam = false;
+      this.unlocked = false;
+      this.pulseTime = 0;
+      this.particles = [];
+    }
+
+    /**
+     * Checks if a ray hitting this lock matches color and direction.
+     * incomingDx/incomingDy point along the beam's travel direction.
+     */
+    validateHit(colorName, incomingDx, incomingDy) {
+      if (this.unlocked) return true;
+
+      if (colorName !== this.colorName) {
+        this.receivingWrongBeam = true;
+        return false;
+      }
+
+      // Incoming beam must travel roughly OPPOSITE to the receptor outward normal
+      const dot = -(incomingDx * this.nx + incomingDy * this.ny);
+      if (dot >= Math.cos(this.tolerance)) {
+        this.receivingCorrectBeam = true;
+        return true;
+      }
+
+      this.receivingWrongBeam = true;
+      return false;
+    }
+
+    beginFrame() {
+      this.receivingCorrectBeam = false;
+      this.receivingWrongBeam = false;
+    }
+
+    update(dt) {
+      this.pulseTime += dt;
+
+      if (!this.unlocked) {
+        if (this.receivingCorrectBeam) {
+          this.charge = Math.min(1, this.charge + this.chargeRate * dt);
+          if (this.charge >= 1) {
+            this.unlocked = true;
+            this.spawnUnlockBurst();
+          }
+        } else {
+          this.charge = Math.max(0, this.charge - this.decayRate * dt);
+        }
+      }
+
+      // Update unlock burst particles
+      for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+        const p = this.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+        }
+      }
+    }
+
+    spawnUnlockBurst() {
+      for (let i = 0; i < 20; i += 1) {
+        const a = (Math.PI * 2 * i) / 20 + Utils.randomRange(-0.1, 0.1);
+        const speed = Utils.randomRange(70, 180);
+        this.particles.push({
+          x: this.x,
+          y: this.y,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          life: Utils.randomRange(0.4, 0.85),
+          maxLife: 0.85,
+          r: Utils.randomRange(2.5, 5),
+        });
+      }
+    }
+
+    render(ctx) {
+      ctx.save();
+
+      // Radiant halo when unlocked or charging
+      const glowStrength = this.unlocked
+        ? 0.45 + Math.sin(this.pulseTime * 4) * 0.12
+        : this.charge * 0.4;
+      if (glowStrength > 0.02) {
+        const grad = ctx.createRadialGradient(
+          this.x,
+          this.y,
+          this.radius * 0.4,
+          this.x,
+          this.y,
+          this.radius * 2.1
+        );
+        grad.addColorStop(0, this.colorHex);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.globalAlpha = glowStrength;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // Drop shadow
+      ctx.fillStyle = "rgba(18, 10, 5, 0.42)";
+      ctx.beginPath();
+      ctx.arc(this.x + 2, this.y + 4, this.radius + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Directional receptor arc showing which side accepts light
+      if (!this.unlocked) {
+        ctx.strokeStyle = this.receivingCorrectBeam ? "#ffffff" : this.colorHex;
+        ctx.lineWidth = 4;
+        ctx.globalAlpha = this.receivingCorrectBeam ? 1 : 0.7;
+        ctx.beginPath();
+        ctx.arc(
+          this.x,
+          this.y,
+          this.radius + 9,
+          this.acceptAngle - 0.65,
+          this.acceptAngle + 0.65
+        );
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // Outer brass lock ring
+      ctx.fillStyle = "#2b1d14";
+      ctx.strokeStyle = this.unlocked ? this.colorHex : "#b88948";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Charge progress ring
+      if (this.charge > 0 && !this.unlocked) {
+        ctx.strokeStyle = this.colorHex;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(
+          this.x,
+          this.y,
+          this.radius - 5,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * this.charge
+        );
+        ctx.stroke();
+      }
+
+      // Inner elemental gem core
+      ctx.fillStyle = this.colorHex;
+      ctx.globalAlpha = this.unlocked ? 1 : 0.35 + this.charge * 0.65;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Subtle shake/tint when hit by wrong color or direction
+      if (this.receivingWrongBeam && !this.unlocked && !this.receivingCorrectBeam) {
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Checkmark symbol when unlocked
+      if (this.unlocked) {
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(this.x - 7, this.y + 1);
+        ctx.lineTo(this.x - 2, this.y + 6);
+        ctx.lineTo(this.x + 8, this.y - 6);
+        ctx.stroke();
+      }
+
+      // Label below lock
+      ctx.fillStyle = "#f5efe2";
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText(this.label.toUpperCase(), this.x, this.y + this.radius + 10);
+
+      // Unlock burst particles
+      for (const p of this.particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = this.colorHex;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /**
    * Physical angled reflective bumper wall.
    * Stores endpoints, unit normal, thickness, and hit-flash state for
    * visual feedback during multi-bounce reflection chains.
@@ -1077,8 +1299,13 @@
   class LightBeamEngine {
     constructor() {
       this.segments = [];
+      this.locks = [];
       this.beams = [];
       this.hits = [];
+    }
+
+    setLocks(locks) {
+      this.locks = locks;
     }
 
     /**
@@ -1112,6 +1339,9 @@
     clearFrame() {
       this.beams = [];
       this.hits = [];
+      for (const lock of this.locks) {
+        lock.beginFrame();
+      }
     }
 
     /**
@@ -1151,6 +1381,32 @@
               segment: seg,
             };
           }
+        }
+      }
+
+      // Check elemental lock circular receptors
+      for (const lock of this.locks) {
+        const fx = ox - lock.x;
+        const fy = oy - lock.y;
+        const b = 2 * (fx * dx + fy * dy);
+        const c = fx * fx + fy * fy - lock.radius * lock.radius;
+        const disc = b * b - 4 * c;
+        if (disc < 0) continue;
+
+        const sqrtDisc = Math.sqrt(disc);
+        const t = (-b - sqrtDisc) / 2;
+        if (t > eps && t <= maxLength && (!closest || t < closest.t)) {
+          const hx = ox + dx * t;
+          const hy = oy + dy * t;
+          const len = Math.hypot(hx - lock.x, hy - lock.y) || 1;
+          closest = {
+            x: hx,
+            y: hy,
+            t,
+            nx: (hx - lock.x) / len,
+            ny: (hy - lock.y) / len,
+            segment: { reflective: false, label: lock.label, lock },
+          };
         }
       }
 
@@ -1197,6 +1453,10 @@
           bounce,
           segment: hit.segment,
         });
+
+        if (hit.segment.lock && id) {
+          hit.segment.lock.validateHit(id, dx, dy);
+        }
 
         if (!hit.segment.reflective) {
           break;
@@ -1523,17 +1783,61 @@
         this.beamEngine.addBumper(bumper);
       }
 
+      // Elemental locks requiring specific absorption band colors & directions
+      this.locks = [
+        new ElementalLock({
+          x: 165,
+          y: 520,
+          colorName: "Red",
+          colorHex: "#ef4444",
+          acceptAngle: 0, // expects light from the right
+          label: "Red Lock",
+        }),
+        new ElementalLock({
+          x: 640,
+          y: 235,
+          colorName: "Green",
+          colorHex: "#22c55e",
+          acceptAngle: Math.PI / 2, // expects light from below
+          label: "Green Lock",
+        }),
+        new ElementalLock({
+          x: 1095,
+          y: 430,
+          colorName: "Blue",
+          colorHex: "#3b82f6",
+          acceptAngle: Math.PI, // expects light from the left
+          label: "Blue Lock",
+        }),
+      ];
+      this.beamEngine.setLocks(this.locks);
+      this.allUnlocked = false;
+      this.completionTime = null;
+
       this.spectroscope = new ShuttleSpectroscope(LOGICAL_WIDTH / 2 - 28, 430);
     }
 
     update(dt, game) {
-      this.elapsedTime += dt;
+      if (!this.allUnlocked) {
+        this.elapsedTime += dt;
+      }
       this.environment.update(dt);
       for (const bumper of this.bumpers) {
         bumper.update(dt);
       }
       this.spectroscope.update(dt, game, this.environment);
       this.spectroscope.updateBeams(this.beamEngine);
+
+      let unlockedCount = 0;
+      for (const lock of this.locks) {
+        lock.update(dt);
+        if (lock.unlocked) unlockedCount += 1;
+      }
+
+      if (!this.allUnlocked && unlockedCount === this.locks.length) {
+        this.allUnlocked = true;
+        this.completionTime = this.elapsedTime;
+      }
     }
 
     render(renderer, game) {
@@ -1550,28 +1854,39 @@
       // 3. Render incoming white light & dynamic reflected colored beams
       this.spectroscope.renderLight(ctx, this.beamEngine);
 
-      // 4. Render shuttle spectroscope housing
+      // 4. Render elemental locks
+      for (const lock of this.locks) {
+        lock.render(ctx);
+      }
+
+      // 5. Render shuttle spectroscope housing
       this.spectroscope.renderBody(ctx);
 
-      // 5. Draw subtle aiming reticle
+      // 6. Draw subtle aiming reticle
       ctx.strokeStyle = "rgba(245, 239, 226, 0.7)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(game.input.mouse.x, game.input.mouse.y, 9, 0, Math.PI * 2);
       ctx.stroke();
 
-      // 5. HUD
+      // 7. HUD
+      const unlockedCount = this.locks.filter((l) => l.unlocked).length;
       const deg = Math.round(((this.spectroscope.angle * 180) / Math.PI + 360) % 360);
       renderer.drawText(`Time: ${Utils.formatTime(this.elapsedTime)}`, 54, 24, {
         align: "left",
         color: "#f5efe2",
         font: "600 18px system-ui, sans-serif",
       });
-      renderer.drawText(`Angle: ${deg}°`, LOGICAL_WIDTH / 2, 24, {
-        align: "center",
-        color: "#facc15",
-        font: "600 17px system-ui, sans-serif",
-      });
+      renderer.drawText(
+        `Locks: ${unlockedCount}/${this.locks.length}  |  Angle: ${deg}°`,
+        LOGICAL_WIDTH / 2,
+        24,
+        {
+          align: "center",
+          color: this.allUnlocked ? "#22c55e" : "#facc15",
+          font: "600 17px system-ui, sans-serif",
+        }
+      );
       renderer.drawText(`FPS: ${game.fps}`, LOGICAL_WIDTH - 54, 24, {
         align: "right",
         color: "#dfd4c0",
@@ -1586,6 +1901,24 @@
           font: "500 14px system-ui, sans-serif",
         }
       );
+
+      // Completion banner
+      if (this.allUnlocked) {
+        renderer.drawOverlay("rgba(11, 13, 18, 0.55)");
+        renderer.drawText("ALL LOCKS UNLOCKED!", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 24, {
+          color: "#4ade80",
+          font: "700 44px system-ui, sans-serif",
+        });
+        renderer.drawText(
+          `Completed in ${Utils.formatTime(this.completionTime)}  —  Press R to Play Again`,
+          LOGICAL_WIDTH / 2,
+          LOGICAL_HEIGHT / 2 + 28,
+          {
+            color: "#f5efe2",
+            font: "500 22px system-ui, sans-serif",
+          }
+        );
+      }
 
       // Pause overlay
       if (game.state === GameState.PAUSED) {
