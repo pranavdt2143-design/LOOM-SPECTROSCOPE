@@ -1458,6 +1458,10 @@
           hit.segment.lock.validateHit(id, dx, dy);
         }
 
+        if (hit.segment.tangledThread) {
+          hit.segment.tangledThread.notifyHit();
+        }
+
         if (!hit.segment.reflective) {
           break;
         }
@@ -1759,7 +1763,8 @@
 
   /**
    * Static tangled warp thread obstacle.
-   * Blocks both movement (via bounding box) and light beams (via segment clipping).
+   * Permanently blocks beam paths and triggers visual warning sparks/vibration
+   * when touched by light. Also provides distance-based shuttle collision.
    */
   class TangledWarpThread {
     constructor(x1, y1, x2, y2, color = "#d8c7af") {
@@ -1768,6 +1773,9 @@
       this.x2 = x2;
       this.y2 = y2;
       this.color = color;
+      this.hitFlash = 0; // 0..1 warning glow when a beam hits the thread
+      this.hitTime = 0;
+      this.blockedThisFrame = false;
     }
 
     toSegment() {
@@ -1778,36 +1786,93 @@
         y2: this.y2,
         reflective: false,
         label: "tangled-warp",
+        tangledThread: this,
       };
+    }
+
+    beginFrame() {
+      this.blockedThisFrame = false;
+    }
+
+    notifyHit() {
+      this.blockedThisFrame = true;
+      this.hitFlash = 1;
+    }
+
+    update(dt) {
+      this.hitTime += dt;
+      if (!this.blockedThisFrame) {
+        this.hitFlash = Math.max(0, this.hitFlash - dt * 3.5);
+      }
+    }
+
+    /**
+     * Pushes a rectangular entity (like the shuttle) away from the thread segment.
+     */
+    resolveEntityCollision(entity, minDist = 20) {
+      const cx = entity.x + entity.w / 2;
+      const cy = entity.y + entity.h / 2;
+      const vx = this.x2 - this.x1;
+      const vy = this.y2 - this.y1;
+      const lenSq = vx * vx + vy * vy || 1;
+      const t = Utils.clamp(((cx - this.x1) * vx + (cy - this.y1) * vy) / lenSq, 0, 1);
+      const px = this.x1 + t * vx;
+      const py = this.y1 + t * vy;
+      const dx = cx - px;
+      const dy = cy - py;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > 0.001 && dist < minDist) {
+        const push = minDist - dist;
+        entity.x += (dx / dist) * push;
+        entity.y += (dy / dist) * push;
+      }
     }
 
     render(ctx) {
       ctx.save();
       ctx.lineCap = "round";
 
+      // Subtle vibration offset when a beam touches the tangled thread
+      const jitter = this.hitFlash > 0.05 ? Math.sin(this.hitTime * 48) * 1.8 * this.hitFlash : 0;
+      const x1 = this.x1 + jitter;
+      const y1 = this.y1;
+      const x2 = this.x2 + jitter;
+      const y2 = this.y2;
+
+      // Warning halo when blocking a beam
+      if (this.hitFlash > 0.05) {
+        ctx.strokeStyle = `rgba(239, 68, 68, ${this.hitFlash * 0.45})`;
+        ctx.lineWidth = 18;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+
       // Soft shadow
       ctx.strokeStyle = "rgba(18, 10, 5, 0.45)";
       ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.moveTo(this.x1 + 2, this.y1 + 4);
-      ctx.lineTo(this.x2 + 2, this.y2 + 4);
+      ctx.moveTo(x1 + 2, y1 + 4);
+      ctx.lineTo(x2 + 2, y2 + 4);
       ctx.stroke();
 
       // Main thick knotted rope
       ctx.strokeStyle = "#5c3d28";
       ctx.lineWidth = 8;
       ctx.beginPath();
-      ctx.moveTo(this.x1, this.y1);
-      ctx.lineTo(this.x2, this.y2);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
 
-      // Tangled inner fibers
-      ctx.strokeStyle = this.color;
+      // Tangled inner fibers (glows reddish-amber when blocking light)
+      ctx.strokeStyle = this.hitFlash > 0.1 ? "#fca5a5" : this.color;
       ctx.lineWidth = 2.5;
       ctx.setLineDash([10, 6]);
       ctx.beginPath();
-      ctx.moveTo(this.x1, this.y1);
-      ctx.lineTo(this.x2, this.y2);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
       ctx.setLineDash([]);
 
@@ -2059,8 +2124,17 @@
       for (const bumper of this.bumpers) {
         bumper.update(dt);
       }
+      for (const thread of this.tangledThreads) {
+        thread.beginFrame();
+      }
       this.spectroscope.update(dt, game, this.environment);
+      for (const thread of this.tangledThreads) {
+        thread.resolveEntityCollision(this.spectroscope, 24);
+      }
       this.spectroscope.updateBeams(this.beamEngine);
+      for (const thread of this.tangledThreads) {
+        thread.update(dt);
+      }
 
       let unlockedCount = 0;
       for (const lock of this.locks) {
