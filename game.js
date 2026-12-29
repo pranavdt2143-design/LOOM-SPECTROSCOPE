@@ -577,16 +577,410 @@
   }
 
   /**
+   * Single-screen tapestry weaving loft environment with wooden flooring,
+   * decorative looms, animated warp threads, ambient background details,
+   * and solid collision walls/boundaries.
+   */
+  class TapestryEnvironment {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+      this.time = 0;
+
+      // Walkable floor area (inside the workshop walls)
+      this.wallThickness = 40;
+      this.backWallHeight = 175;
+      this.bounds = {
+        left: this.wallThickness,
+        right: width - this.wallThickness,
+        top: this.backWallHeight,
+        bottom: height - this.wallThickness,
+      };
+
+      // Solid collision rectangles (outer walls + loom footprints)
+      this.colliders = [
+        // Outer boundary walls
+        { x: 0, y: 0, w: width, h: this.backWallHeight, label: "north-wall" },
+        { x: 0, y: height - this.wallThickness, w: width, h: this.wallThickness, label: "south-wall" },
+        { x: 0, y: 0, w: this.wallThickness, h: height, label: "west-wall" },
+        { x: width - this.wallThickness, y: 0, w: this.wallThickness, h: height, label: "east-wall" },
+        // Large tapestry loom (left side)
+        { x: 105, y: 205, w: 250, h: 170, label: "main-loom" },
+        // Secondary weaving loom (upper right)
+        { x: 925, y: 200, w: 230, h: 145, label: "side-loom" },
+        // Yarn workbench (bottom right corner)
+        { x: 980, y: 525, w: 210, h: 95, label: "workbench" },
+      ];
+
+      // Ambient floating dust motes
+      this.dust = Array.from({ length: 34 }, () => ({
+        x: Utils.randomRange(this.bounds.left, this.bounds.right),
+        y: Utils.randomRange(60, this.bounds.bottom),
+        r: Utils.randomRange(1.2, 2.8),
+        vx: Utils.randomRange(6, 18),
+        vy: Utils.randomRange(-4, 6),
+        alpha: Utils.randomRange(0.18, 0.55),
+        phase: Utils.randomRange(0, Math.PI * 2),
+      }));
+
+      // Color palettes for spools & tapestry rows
+      this.threadColors = ["#d9534f", "#e8a838", "#3f7d7a", "#7e57a0", "#d47a4a", "#e8dfd1"];
+    }
+
+    update(dt) {
+      this.time += dt;
+      for (const m of this.dust) {
+        m.x += m.vx * dt;
+        m.y += (m.vy + Math.sin(this.time * 1.4 + m.phase) * 5) * dt;
+        if (m.x > this.bounds.right) m.x = this.bounds.left;
+        if (m.y < 50) m.y = this.bounds.bottom;
+        if (m.y > this.bounds.bottom) m.y = 50;
+      }
+    }
+
+    /**
+     * Resolves AABB collisions between an entity ({ x, y, w, h }) and all walls/looms.
+     */
+    resolveCollisions(entity) {
+      for (const wall of this.colliders) {
+        if (!Utils.rectsOverlap(entity, wall)) continue;
+
+        const overlapLeft = entity.x + entity.w - wall.x;
+        const overlapRight = wall.x + wall.w - entity.x;
+        const overlapTop = entity.y + entity.h - wall.y;
+        const overlapBottom = wall.y + wall.h - entity.y;
+        const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+
+        if (minOverlap === overlapLeft) {
+          entity.x = wall.x - entity.w;
+        } else if (minOverlap === overlapRight) {
+          entity.x = wall.x + wall.w;
+        } else if (minOverlap === overlapTop) {
+          entity.y = wall.y - entity.h;
+        } else {
+          entity.y = wall.y + wall.h;
+        }
+      }
+
+      // Final safety clamp inside outer logical frame
+      entity.x = Utils.clamp(entity.x, this.bounds.left, this.bounds.right - entity.w);
+      entity.y = Utils.clamp(entity.y, this.bounds.top, this.bounds.bottom - entity.h);
+    }
+
+    render(ctx) {
+      this.drawBackWall(ctx);
+      this.drawWoodenFloor(ctx);
+      this.drawWallDecor(ctx);
+      this.drawRug(ctx, 515, 365, 250, 150);
+      this.drawLoom(ctx, 105, 195, 250, 180, true);
+      this.drawLoom(ctx, 925, 190, 230, 155, false);
+      this.drawWorkbench(ctx, 980, 525, 210, 95);
+      this.drawOuterWalls(ctx);
+      this.drawSunbeams(ctx);
+      this.drawDust(ctx);
+    }
+
+    drawBackWall(ctx) {
+      // Warm plaster wall gradient
+      const wallGrad = ctx.createLinearGradient(0, 0, 0, this.backWallHeight);
+      wallGrad.addColorStop(0, "#3d332c");
+      wallGrad.addColorStop(1, "#58483c");
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(0, 0, this.width, this.backWallHeight);
+
+      // Timber wainscot trim along the floor line
+      ctx.fillStyle = "#3a281d";
+      ctx.fillRect(0, this.backWallHeight - 18, this.width, 18);
+      ctx.fillStyle = "#261912";
+      ctx.fillRect(0, this.backWallHeight - 4, this.width, 4);
+
+      // Two arched workshop windows letting in daylight
+      this.drawWindow(ctx, 435, 34, 120, 118);
+      this.drawWindow(ctx, 725, 34, 120, 118);
+    }
+
+    drawWindow(ctx, x, y, w, h) {
+      const r = w / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, y + h);
+      ctx.lineTo(x, y + r);
+      ctx.arc(x + r, y + r, r, Math.PI, 0, false);
+      ctx.lineTo(x + w, y + h);
+      ctx.closePath();
+
+      // Sky gradient inside window
+      const sky = ctx.createLinearGradient(x, y, x, y + h);
+      sky.addColorStop(0, "#8eb4c7");
+      sky.addColorStop(1, "#e8d2a9");
+      ctx.fillStyle = sky;
+      ctx.fill();
+
+      // Frame & mullions
+      ctx.strokeStyle = "#2e1f16";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x + w / 2, y);
+      ctx.lineTo(x + w / 2, y + h);
+      ctx.moveTo(x, y + h * 0.56);
+      ctx.lineTo(x + w, y + h * 0.56);
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawWallDecor(ctx) {
+      // Left yarn shelf above main loom
+      this.drawShelf(ctx, 90, 88, 280);
+      // Right yarn shelf above side loom
+      this.drawShelf(ctx, 910, 88, 260);
+    }
+
+    drawShelf(ctx, x, y, w) {
+      // Wooden plank
+      ctx.fillStyle = "#4a3222";
+      ctx.fillRect(x, y, w, 12);
+      ctx.fillStyle = "#2d1d13";
+      ctx.fillRect(x, y + 10, w, 3);
+
+      // Spools sitting on the shelf
+      const count = Math.floor((w - 30) / 36);
+      for (let i = 0; i < count; i += 1) {
+        const sx = x + 22 + i * 36;
+        const color = this.threadColors[i % this.threadColors.length];
+        // Spool thread cylinder
+        ctx.fillStyle = color;
+        ctx.fillRect(sx, y - 24, 18, 22);
+        // Wooden spool rims
+        ctx.fillStyle = "#7a5438";
+        ctx.fillRect(sx - 2, y - 27, 22, 4);
+        ctx.fillRect(sx - 2, y - 4, 22, 4);
+      }
+    }
+
+    drawWoodenFloor(ctx) {
+      const floorTop = this.backWallHeight;
+      const floorHeight = this.height - floorTop;
+
+      // Base warm oak tone
+      const grad = ctx.createLinearGradient(0, floorTop, 0, this.height);
+      grad.addColorStop(0, "#6c4c34");
+      grad.addColorStop(0.5, "#7c583c");
+      grad.addColorStop(1, "#5c3f2a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, floorTop, this.width, floorHeight);
+
+      // Horizontal planks with alternating tones and staggered seams
+      const plankH = 38;
+      for (let row = 0; row * plankH < floorHeight; row += 1) {
+        const py = floorTop + row * plankH;
+        if (row % 2 === 1) {
+          ctx.fillStyle = "rgba(40, 24, 12, 0.08)";
+          ctx.fillRect(0, py, this.width, plankH);
+        }
+
+        // Plank seam line
+        ctx.fillStyle = "rgba(32, 19, 10, 0.35)";
+        ctx.fillRect(0, py, this.width, 2);
+
+        // Staggered vertical plank joints
+        const offset = (row * 170) % 240;
+        for (let jx = offset; jx < this.width; jx += 240) {
+          ctx.fillRect(jx, py, 2, plankH);
+        }
+
+        // Subtle grain highlight
+        ctx.fillStyle = "rgba(255, 225, 185, 0.04)";
+        ctx.fillRect(0, py + 8, this.width, 2);
+      }
+    }
+
+    drawRug(ctx, x, y, w, h) {
+      // Woven floor tapestry rug in the center of the loft
+      ctx.fillStyle = "#5b3230";
+      ctx.fillRect(x, y, w, h);
+
+      ctx.strokeStyle = "#d9a959";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 8, y + 8, w - 16, h - 16);
+
+      // Inner diamond motif
+      ctx.fillStyle = "#3f7d7a";
+      ctx.beginPath();
+      ctx.moveTo(x + w / 2, y + 26);
+      ctx.lineTo(x + w - 42, y + h / 2);
+      ctx.lineTo(x + w / 2, y + h - 26);
+      ctx.lineTo(x + 42, y + h / 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Fringe edges
+      ctx.fillStyle = "#e8dfd1";
+      for (let fy = y + 6; fy < y + h - 4; fy += 12) {
+        ctx.fillRect(x - 6, fy, 6, 4);
+        ctx.fillRect(x + w, fy, 6, 4);
+      }
+    }
+
+    drawLoom(ctx, x, y, w, h, isMain) {
+      // Ground shadow
+      ctx.fillStyle = "rgba(20, 12, 6, 0.35)";
+      ctx.fillRect(x + 8, y + 18, w, h - 8);
+
+      // Rear timber uprights
+      ctx.fillStyle = "#4d321f";
+      ctx.fillRect(x, y, 18, h);
+      ctx.fillRect(x + w - 18, y, 18, h);
+
+      // Top & bottom warp beams
+      ctx.fillStyle = "#6b472d";
+      ctx.fillRect(x - 6, y + 10, w + 12, 22);
+      ctx.fillRect(x - 6, y + h - 34, w + 12, 22);
+
+      // Partially woven tapestry section (lower half)
+      const clothX = x + 22;
+      const clothW = w - 44;
+      const clothY = y + h * 0.52;
+      const clothH = h * 0.3;
+      const stripeCount = 6;
+      const stripeH = clothH / stripeCount;
+
+      for (let i = 0; i < stripeCount; i += 1) {
+        ctx.fillStyle = this.threadColors[(i + (isMain ? 0 : 2)) % this.threadColors.length];
+        ctx.fillRect(clothX, clothY + i * stripeH, clothW, stripeH + 0.5);
+      }
+
+      // Tensioned warp threads stretched vertically across the loom
+      const threadCount = isMain ? 18 : 15;
+      const spacing = clothW / (threadCount - 1);
+      for (let i = 0; i < threadCount; i += 1) {
+        const sway = Math.sin(this.time * 2.2 + i * 0.6) * 0.9;
+        const tx = clothX + i * spacing;
+        ctx.strokeStyle = i % 2 === 0 ? "rgba(238, 228, 206, 0.85)" : "rgba(215, 198, 170, 0.72)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(tx, y + 32);
+        ctx.quadraticCurveTo(tx + sway, y + h * 0.42, tx, clothY);
+        ctx.stroke();
+      }
+
+      // Animated wooden shuttle sliding across the weft
+      const shuttleProgress = (Math.sin(this.time * (isMain ? 1.15 : 0.9)) + 1) / 2;
+      const shuttleX = clothX + 10 + shuttleProgress * (clothW - 44);
+      ctx.fillStyle = "#c98a4b";
+      ctx.fillRect(shuttleX, clothY - 8, 34, 10);
+      ctx.fillStyle = "#e8a838";
+      ctx.fillRect(shuttleX + 8, clothY - 6, 18, 6);
+
+      // Front wooden handrail / beater bar
+      ctx.fillStyle = "#3a2517";
+      ctx.fillRect(x - 2, y + h * 0.44, w + 4, 8);
+    }
+
+    drawWorkbench(ctx, x, y, w, h) {
+      // Shadow
+      ctx.fillStyle = "rgba(20, 12, 6, 0.35)";
+      ctx.fillRect(x + 6, y + 10, w, h);
+
+      // Table top
+      ctx.fillStyle = "#5b3b24";
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "#3a2415";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+
+      // Folded yarn skeins & basket on the bench
+      const skeins = [
+        { ox: 26, oy: 24, color: "#d9534f" },
+        { ox: 66, oy: 28, color: "#3f7d7a" },
+        { ox: 108, oy: 22, color: "#e8a838" },
+      ];
+      for (const s of skeins) {
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.ellipse(x + s.ox, y + s.oy, 18, 12, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Wicker basket
+      ctx.fillStyle = "#9c7448";
+      ctx.beginPath();
+      ctx.arc(x + 165, y + 48, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#5e4124";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = "#7e57a0";
+      ctx.beginPath();
+      ctx.arc(x + 160, y + 44, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e8dfd1";
+      ctx.beginPath();
+      ctx.arc(x + 174, y + 52, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawOuterWalls(ctx) {
+      ctx.fillStyle = "#2b1d14";
+      // West, East, South solid timber boundary walls
+      ctx.fillRect(0, 0, this.wallThickness, this.height);
+      ctx.fillRect(this.width - this.wallThickness, 0, this.wallThickness, this.height);
+      ctx.fillRect(0, this.height - this.wallThickness, this.width, this.wallThickness);
+
+      // Subtle inner trim edge so collision boundaries read clearly
+      ctx.strokeStyle = "#4d3525";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(
+        this.bounds.left,
+        this.bounds.top,
+        this.bounds.right - this.bounds.left,
+        this.bounds.bottom - this.bounds.top
+      );
+    }
+
+    drawSunbeams(ctx) {
+      ctx.save();
+      const beams = [435, 725];
+      for (const bx of beams) {
+        const grad = ctx.createLinearGradient(bx, 60, bx + 110, 480);
+        grad.addColorStop(0, "rgba(255, 234, 180, 0.16)");
+        grad.addColorStop(1, "rgba(255, 234, 180, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(bx + 6, 152);
+        ctx.lineTo(bx + 114, 152);
+        ctx.lineTo(bx + 215, 500);
+        ctx.lineTo(bx + 40, 500);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    drawDust(ctx) {
+      for (const m of this.dust) {
+        ctx.fillStyle = `rgba(255, 240, 200, ${m.alpha})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  /**
    * Built-in Gameplay scene demonstrating FPS-independent movement.
    */
   class PlayScene extends Scene {
     enter() {
       this.elapsedTime = 0;
+      this.environment = new TapestryEnvironment(LOGICAL_WIDTH, LOGICAL_HEIGHT);
       this.player = {
-        x: LOGICAL_WIDTH / 2 - 24,
-        y: LOGICAL_HEIGHT / 2 - 24,
-        w: 48,
-        h: 48,
+        x: LOGICAL_WIDTH / 2 - 20,
+        y: 440,
+        w: 40,
+        h: 40,
         speed: 360, // pixels per second (FPS-independent)
         aimAngle: 0,
       };
@@ -596,6 +990,7 @@
 
     update(dt, game) {
       this.elapsedTime += dt;
+      this.environment.update(dt);
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
 
       let moveX = 0;
@@ -616,9 +1011,8 @@
       this.player.x += moveX * this.player.speed * dt;
       this.player.y += moveY * this.player.speed * dt;
 
-      // Clamp player inside logical canvas bounds
-      this.player.x = Utils.clamp(this.player.x, 0, LOGICAL_WIDTH - this.player.w);
-      this.player.y = Utils.clamp(this.player.y, 0, LOGICAL_HEIGHT - this.player.h);
+      // Resolve collisions against room boundaries, looms, and workbench
+      this.environment.resolveCollisions(this.player);
 
       // Mouse aiming from player center
       const px = this.player.x + this.player.w / 2;
@@ -653,12 +1047,16 @@
 
     render(renderer, game) {
       const ctx = renderer.ctx;
+
+      // Render tapestry weaving loft environment first
+      this.environment.render(ctx);
+
       const px = this.player.x + this.player.w / 2;
       const py = this.player.y + this.player.h / 2;
 
       // Draw aim line
       ctx.save();
-      ctx.strokeStyle = "rgba(79, 140, 255, 0.35)";
+      ctx.strokeStyle = "rgba(255, 240, 200, 0.35)";
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -674,9 +1072,9 @@
         const y = Math.min(d.startY, d.currentY);
         const w = Math.abs(d.deltaX);
         const h = Math.abs(d.deltaY);
-        ctx.fillStyle = "rgba(79, 140, 255, 0.12)";
+        ctx.fillStyle = "rgba(250, 204, 21, 0.12)";
         ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = "rgba(79, 140, 255, 0.65)";
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.65)";
         ctx.lineWidth = 1.5;
         ctx.strokeRect(x, y, w, h);
       }
@@ -692,31 +1090,35 @@
       // Draw player
       ctx.fillStyle = "#4f8cff";
       ctx.fillRect(this.player.x, this.player.y, this.player.w, this.player.h);
+      ctx.strokeStyle = "#e6e9ef";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(this.player.x, this.player.y, this.player.w, this.player.h);
 
       // Draw aiming reticle
-      ctx.strokeStyle = "#e6e9ef";
+      ctx.strokeStyle = "#f5efe2";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(game.input.mouse.x, game.input.mouse.y, 10, 0, Math.PI * 2);
       ctx.stroke();
 
       // HUD
-      renderer.drawText(`Time: ${Utils.formatTime(this.elapsedTime)}`, 24, 28, {
+      renderer.drawText(`Time: ${Utils.formatTime(this.elapsedTime)}`, 54, 24, {
         align: "left",
+        color: "#f5efe2",
         font: "600 18px system-ui, sans-serif",
       });
-      renderer.drawText(`FPS: ${game.fps}`, LOGICAL_WIDTH - 24, 28, {
+      renderer.drawText(`FPS: ${game.fps}`, LOGICAL_WIDTH - 54, 24, {
         align: "right",
-        color: "#9aa4b2",
+        color: "#dfd4c0",
         font: "600 18px system-ui, sans-serif",
       });
       renderer.drawText(
         "Move: WASD / Arrows  |  Aim & Click / Space: Shoot  |  Drag: Select  |  P/Esc: Pause  |  R: Restart  |  M: Mute",
         LOGICAL_WIDTH / 2,
-        LOGICAL_HEIGHT - 24,
+        LOGICAL_HEIGHT - 20,
         {
-          color: "#9aa4b2",
-          font: "500 15px system-ui, sans-serif",
+          color: "#d8c7af",
+          font: "500 14px system-ui, sans-serif",
         }
       );
 
