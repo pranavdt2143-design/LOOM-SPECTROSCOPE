@@ -206,6 +206,27 @@
       const secs = total % 60;
       return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     },
+
+    // Cross-browser rounded rectangle helper for Canvas 2D
+    drawRoundRect(ctx, x, y, w, h, r) {
+      if (typeof ctx.roundRect === "function") {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+        return;
+      }
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + w - radius, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+      ctx.lineTo(x + w, y + h - radius);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      ctx.lineTo(x + radius, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    },
   });
 
   /**
@@ -1778,9 +1799,17 @@
 
         if (t > eps && t <= maxLength && u >= 0 && u <= 1) {
           if (!closest || t < closest.t) {
-            const len = Math.hypot(sx, sy) || 1;
-            let nx = -sy / len;
-            let ny = sx / len;
+            // Reuse precomputed normal on bumper segments when available
+            let nx;
+            let ny;
+            if (seg.bumper) {
+              nx = seg.bumper.nx;
+              ny = seg.bumper.ny;
+            } else {
+              const len = Math.hypot(sx, sy) || 1;
+              nx = -sy / len;
+              ny = sx / len;
+            }
             // Ensure normal faces against the incoming ray
             if (dx * nx + dy * ny > 0) {
               nx = -nx;
@@ -3161,8 +3190,7 @@
         ctx.fillStyle = "rgba(31, 22, 16, 0.78)";
         ctx.strokeStyle = "rgba(217, 169, 89, 0.5)";
         ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.roundRect(x - w / 2, y - h / 2, w, h, 8);
+        Utils.drawRoundRect(ctx, x - w / 2, y - h / 2, w, h, 8);
         ctx.fill();
         ctx.stroke();
 
