@@ -1952,13 +1952,19 @@
       this.hitFlash = 1;
     }
 
-    update(dt) {
+    update(dt, syncClock = null) {
       this.hitTime += dt;
 
-      // Move periodically along predefined path if animated
+      // Move periodically along predefined path using shared sync clock when provided
       if (this.motion) {
         const { dx = 0, dy = 0, speed = 1, phase = 0 } = this.motion;
-        const offset = Math.sin(this.hitTime * speed + phase);
+        const t = syncClock !== null ? syncClock : this.hitTime;
+        const angle = t * speed + phase;
+        const offset = Math.sin(angle);
+        // Normalized 0..1 cycle progress for visual countdown indicators
+        this.cycleProgress =
+          (((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
+
         this.x1 = this.baseX1 + dx * offset;
         this.y1 = this.baseY1 + dy * offset;
         this.x2 = this.baseX2 + dx * offset;
@@ -2061,7 +2067,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Brass anchor pins at both ends
+      // Brass anchor pins at both ends (+ cycle countdown ring for animated threads)
       ctx.fillStyle = "#b88948";
       ctx.strokeStyle = "#2b1d14";
       ctx.lineWidth = 1.5;
@@ -2072,6 +2078,20 @@
         ctx.beginPath();
         ctx.arc(px, py, 6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+      }
+
+      if (this.motion && typeof this.cycleProgress === "number") {
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.75)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(
+          this.x1,
+          this.y1,
+          10,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * this.cycleProgress
+        );
         ctx.stroke();
       }
 
@@ -2316,6 +2336,10 @@
       game.currentLevel = cfg.level;
       this.config = cfg;
       this.elapsedTime = 0;
+      this.syncClock = 0; // shared clock synchronizing all animated warp threads
+      this.interruptionTimer = 0; // brief flash when a beam is interrupted by a thread
+      this.interruptionCount = 0;
+      this.retryCooldown = 0;
       this.level = cfg.level;
       this.objective = cfg.objective;
       this.timeLimit = cfg.timeLimit;
@@ -2370,12 +2394,18 @@
     update(dt, game) {
       if (!this.allUnlocked && !this.failed) {
         this.elapsedTime += dt;
+        this.syncClock += dt;
         if (this.elapsedTime >= this.timeLimit) {
           this.failed = true;
+          this.retryCooldown = 3.0;
         }
       } else if (this.allUnlocked) {
         this.completionAnimTime += dt;
+      } else if (this.failed && this.retryCooldown > 0) {
+        this.retryCooldown = Math.max(0, this.retryCooldown - dt);
       }
+
+      this.interruptionTimer = Math.max(0, this.interruptionTimer - dt);
 
       this.environment.update(dt);
       for (const bumper of this.bumpers) {
@@ -2392,8 +2422,18 @@
         thread.resolveEntityCollision(this.spectroscope, 24);
       }
       this.spectroscope.updateBeams(this.beamEngine);
+
+      // Detect beam interruption by animated or static tangled threads
+      let anyBlocked = false;
       for (const thread of this.tangledThreads) {
-        thread.update(dt);
+        if (thread.blockedThisFrame) anyBlocked = true;
+        thread.update(dt, this.syncClock);
+      }
+      if (anyBlocked && this.locks.some((l) => !l.unlocked && l.charge > 0.05)) {
+        if (this.interruptionTimer <= 0) {
+          this.interruptionCount += 1;
+        }
+        this.interruptionTimer = 0.6;
       }
 
       let unlockedCount = 0;
@@ -2501,7 +2541,20 @@
       // 6. Render shuttle spectroscope housing
       this.spectroscope.renderBody(ctx);
 
-      // 7. Draw subtle aiming reticle
+      // 7. Visual interruption warning indicator
+      if (this.interruptionTimer > 0 && !this.allUnlocked && !this.failed) {
+        renderer.drawText(
+          "Beam Interrupted by Warp Thread!",
+          LOGICAL_WIDTH / 2,
+          96,
+          {
+            color: "#fca5a5",
+            font: "700 18px system-ui, sans-serif",
+          }
+        );
+      }
+
+      // 8. Draw subtle aiming reticle
       ctx.strokeStyle = "rgba(245, 239, 226, 0.7)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
